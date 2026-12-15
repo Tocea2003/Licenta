@@ -126,7 +126,9 @@ const visibleETAs = computed(() =>
 const error = ref<string | null>(null)
 
 let countdownInterval: number | null = null
-let scheduleRefreshInterval: number | null = null
+let scheduleRebuildInterval: number | null = null
+/** orarul static al stației, încărcat o singură dată (nu se schimbă cât stă pagina deschisă) */
+let loadedSchedule: StationScheduleEntry[] = []
 
 const notificationsActive = ref(false)
 const notificationMessage = ref('')
@@ -144,8 +146,8 @@ const loadStationData = async () => {
     routes.value = await apiService.getStationRoutes(stationId.value)
     
     // Load real schedule from DB and build upcoming ETAs
-    const schedule = await apiService.getStationSchedule(stationId.value)
-    buildETAsFromSchedule(schedule)
+    loadedSchedule = await apiService.getStationSchedule(stationId.value)
+    buildETAsFromSchedule(loadedSchedule)
     
   } catch (err: any) {
     if (err?.response?.status === 404) {
@@ -272,20 +274,16 @@ onMounted(() => {
   // Actualizează countdown-ul la fiecare secundă
   countdownInterval = window.setInterval(updateCountdowns, 1000)
 
-  // Reîncarcă orarul la fiecare 5 minute (ore noi devin disponibile)
-  scheduleRefreshInterval = window.setInterval(async () => {
-    try {
-      const schedule = await apiService.getStationSchedule(stationId.value)
-      buildETAsFromSchedule(schedule)
-    } catch {
-      // ignorăm erori silențioase la refresh
-    }
+  // Recalculează local plecările din următoarea oră la fiecare 5 minute, din orarul deja încărcat
+  // (orarul e static, deci nu îl mai cerem din nou de la server)
+  scheduleRebuildInterval = window.setInterval(() => {
+    if (loadedSchedule.length > 0) buildETAsFromSchedule(loadedSchedule)
   }, 5 * 60 * 1000)
 })
 
 onUnmounted(() => {
   if (countdownInterval) clearInterval(countdownInterval)
-  if (scheduleRefreshInterval) clearInterval(scheduleRefreshInterval)
+  if (scheduleRebuildInterval) clearInterval(scheduleRebuildInterval)
 })
 </script>
 

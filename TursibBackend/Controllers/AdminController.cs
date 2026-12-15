@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TursibBackend.Data;
 using TursibBackend.Models;
+using TursibBackend.Services;
 using System.Text.Json;
 
 namespace TursibBackend.Controllers
@@ -30,6 +31,7 @@ namespace TursibBackend.Controllers
 
         // PUT: api/admin/routes/5
         [HttpPut("routes/{id}")]
+        [InvalidatesReferenceData]
         public async Task<IActionResult> UpdateRoute(int id, [FromBody] Models.Route route)
         {
             if (id != route.Id)
@@ -61,6 +63,7 @@ namespace TursibBackend.Controllers
 
         // POST: api/admin/routes
         [HttpPost("routes")]
+        [InvalidatesReferenceData]
         public async Task<ActionResult<Models.Route>> CreateRoute([FromBody] Models.Route route)
         {
             _context.Routes.Add(route);
@@ -71,6 +74,7 @@ namespace TursibBackend.Controllers
 
         // DELETE: api/admin/routes/5
         [HttpDelete("routes/{id}")]
+        [InvalidatesReferenceData]
         public async Task<IActionResult> DeleteRoute(int id)
         {
             var route = await _context.Routes.FindAsync(id);
@@ -87,6 +91,7 @@ namespace TursibBackend.Controllers
 
         // PATCH: api/admin/routes/5/color
         [HttpPatch("routes/{id}/color")]
+        [InvalidatesReferenceData]
         public async Task<IActionResult> UpdateRouteColor(int id, [FromBody] ColorUpdateRequest request)
         {
             var route = await _context.Routes.FindAsync(id);
@@ -105,6 +110,7 @@ namespace TursibBackend.Controllers
 
         // POST: api/admin/stations
         [HttpPost("stations")]
+        [InvalidatesReferenceData]
         public async Task<ActionResult<Station>> CreateStation([FromBody] Station station)
         {
             _context.Stations.Add(station);
@@ -115,6 +121,7 @@ namespace TursibBackend.Controllers
 
         // PUT: api/admin/stations/5
         [HttpPut("stations/{id}")]
+        [InvalidatesReferenceData]
         public async Task<IActionResult> UpdateStation(int id, [FromBody] Station station)
         {
             if (id != station.Id)
@@ -140,6 +147,7 @@ namespace TursibBackend.Controllers
 
         // DELETE: api/admin/stations/5
         [HttpDelete("stations/{id}")]
+        [InvalidatesReferenceData]
         public async Task<IActionResult> DeleteStation(int id)
         {
             var station = await _context.Stations.FindAsync(id);
@@ -158,6 +166,7 @@ namespace TursibBackend.Controllers
 
         // POST: api/admin/routes/5/stations
         [HttpPost("routes/{routeId}/stations")]
+        [InvalidatesReferenceData]
         public async Task<ActionResult> AddStationToRoute(int routeId, [FromBody] RouteStationRequest request)
         {
             var route = await _context.Routes.FindAsync(routeId);
@@ -187,6 +196,7 @@ namespace TursibBackend.Controllers
 
         // DELETE: api/admin/routes/{routeId}/stations/{stationId}
         [HttpDelete("routes/{routeId}/stations/{stationId}")]
+        [InvalidatesReferenceData]
         public async Task<IActionResult> RemoveStationFromRoute(int routeId, int stationId)
         {
             var routeStation = await _context.RouteStations
@@ -205,6 +215,7 @@ namespace TursibBackend.Controllers
 
         // PUT: api/admin/routes/{routeId}/stations/reorder
         [HttpPut("routes/{routeId}/stations/reorder")]
+        [InvalidatesReferenceData]
         public async Task<IActionResult> ReorderStations(int routeId, [FromBody] List<StationOrderRequest> stationOrders)
         {
             var routeStations = await _context.RouteStations

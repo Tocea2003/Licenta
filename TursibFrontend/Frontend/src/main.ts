@@ -3,9 +3,7 @@ import 'leaflet/dist/leaflet.css'
 
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import { VueFire, VueFireDatabaseOptionsAPI } from 'vuefire'
 import { initializeApp } from 'firebase/app'
-import { getDatabase } from 'firebase/database'
 
 import App from './App.vue'
 import router from './router'
@@ -25,23 +23,15 @@ const firebaseConfig = {
   appId: "1:414414048044:web:9e449f6135afa01f4bba89"
 }
 
-// Initialize Firebase
-const firebaseApp = initializeApp(firebaseConfig)
-const database = getDatabase(firebaseApp)
+// Initialize Firebase (aplicația implicită; stores/liveBuses.ts o folosește prin getDatabase())
+initializeApp(firebaseConfig)
 
 const app = createApp(App)
 
 app.use(createPinia())
 app.use(router)
-app.use(VueFire, {
-  firebaseApp,
-  modules: [VueFireDatabaseOptionsAPI()]
-})
 
 app.mount('#app')
-
-// Export database pentru a fi folosit în componente
-export { database }
 
 // Handle unhandled promise rejections (especially from vue-leaflet)
 window.addEventListener('unhandledrejection', (event) => {

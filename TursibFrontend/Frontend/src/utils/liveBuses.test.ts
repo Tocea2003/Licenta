@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { BusLocation } from '@/types/bus'
-import { parseBusLocations, selectVisibleBuses, computeStationEtas } from './liveBuses'
+import { parseBusLocations, selectVisibleBuses, computeStationEtas, dropStaleBuses, isStaleBus, timestampToMs } from './liveBuses'
 
 const bus = (id: string, routeId: number, latitude: number, extra: Partial<BusLocation> = {}): BusLocation => ({
   id, routeId, latitude, longitude: 24.15, timestamp: 0, speed: 30, heading: 0, ...extra
@@ -19,6 +19,45 @@ describe('parseBusLocations', () => {
 
   it('returns [] for empty data', () => {
     expect(parseBusLocations(null)).toEqual([])
+  })
+})
+
+describe('stale buses', () => {
+  const now = Date.parse('2026-01-01T10:00:00Z')
+  const seconds = now / 1000
+
+  it('reads Unix seconds (contract) and milliseconds', () => {
+    expect(timestampToMs(seconds)).toBe(now)
+    expect(timestampToMs(now)).toBe(now)
+    expect(timestampToMs(undefined)).toBeNull()
+    expect(timestampToMs(0)).toBeNull()
+    expect(timestampToMs(Number.NaN)).toBeNull()
+  })
+
+  it('drops positions older than 120 s and keeps fresh ones', () => {
+    const result = dropStaleBuses([
+      bus('fresh', 1, 45.79, { timestamp: seconds - 5 }),
+      bus('edge', 1, 45.79, { timestamp: seconds - 120 }),
+      bus('old', 1, 45.79, { timestamp: seconds - 121 }),
+      bus('days-old', 1, 45.79, { timestamp: seconds - 3 * 24 * 3600 }),
+      bus('fresh-ms', 1, 45.79, { timestamp: now - 1000 }),
+      bus('old-ms', 1, 45.79, { timestamp: now - 200_000 }),
+    ], now)
+    expect(result.map(b => b.id)).toEqual(['fresh', 'edge', 'fresh-ms'])
+  })
+
+  it('keeps buses without a timestamp', () => {
+    const noTimestamp = { ...bus('x', 1, 45.79), timestamp: undefined as unknown as number }
+    expect(dropStaleBuses([noTimestamp], now)).toHaveLength(1)
+    expect(isStaleBus(noTimestamp, now)).toBe(false)
+  })
+
+  it('keeps timestamps slightly in the future (clock skew)', () => {
+    expect(isStaleBus({ timestamp: seconds + 30 }, now)).toBe(false)
+  })
+
+  it('accepts a custom max age', () => {
+    expect(isStaleBus({ timestamp: seconds - 20 }, now, 10)).toBe(true)
   })
 })
 

@@ -259,6 +259,10 @@ public class AuthWebAppFactory : WebApplicationFactory<Program>
             db.Database.EnsureCreated();
         });
 
+        // The auth tests send more than the production 10 logins/min from one client
+        builder.UseSetting("RateLimiting:AuthPermitLimit", "1000");
+        builder.UseSetting("RateLimiting:GeneralPermitLimit", "1000");
+
         // Set JWT config via environment for tests (avoids Microsoft.Extensions.Configuration.Memory dependency)
         Environment.SetEnvironmentVariable("JWT_KEY", "integration-test-key-that-is-long-enough-for-hs256!");
         builder.ConfigureAppConfiguration((_, config) =>
