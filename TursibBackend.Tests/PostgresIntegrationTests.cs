@@ -114,4 +114,17 @@ public class PostgresIntegrationTests : IAsyncLifetime
 
         Assert.True(created.Id > 5000);
     }
+
+    [PostgresFact]
+    public async Task TransitNetworkLoader_WorksOnPostgres()
+    {
+        TransitSeed.Seed(_db);
+
+        var network = await TursibBackend.Services.Twin.TransitNetworkLoader.LoadAsync(_db, TransitSeed.Wednesday);
+
+        Assert.NotNull(network);
+        Assert.Equal(["BACK", "R2", "T0800", "T2410"], network!.Trips.Keys.Order());
+        Assert.Equal("S1", network.PatternOf(network.Trips["T0800"]).ShapeId);
+        Assert.Null(await TursibBackend.Services.Twin.TransitNetworkLoader.LoadAsync(_db, TransitSeed.Holiday));
+    }
 }

@@ -11,6 +11,10 @@
 !TursibFrontend/**
 !Tursib.Contracts/
 !Tursib.Contracts/**
+!Tursib.Transit/
+!Tursib.Transit/**
+!Tursib.Transit.Tests/
+!Tursib.Transit.Tests/**
 !TursibIngestion/
 !TursibIngestion/**
 !TursibIngestion.Tests/

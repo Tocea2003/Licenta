@@ -7,6 +7,8 @@ using TursibBackend.Data;
 using TursibBackend.Services;
 using TursibBackend.Services.Events;
 using TursibBackend.Hubs;
+using TursibBackend.Services.Twin;
+using Tursib.Transit.Gtfs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -70,6 +72,10 @@ builder.Services.AddAuthorization();
 
 // Reference data cache (routes, stations, shapes, schedules): one token evicts it all after admin edits
 builder.Services.AddSingleton<ReferenceDataCache>();
+
+// Digital twin: the scheduled network per service day (Tursib.Transit), cached per date
+builder.Services.AddSingleton(_ => ServiceClock.Bucharest());
+builder.Services.AddSingleton<TransitNetworkProvider>();
 
 // --- Forwarded headers ---
 // Render (and any reverse proxy) puts the client IP in X-Forwarded-For; without this every
