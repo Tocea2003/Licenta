@@ -11,3 +11,4 @@ Deciziile de arhitectură ale proiectului TURSIB Digital Twin, în formatul lui 
 | [003](003-sampled-position-history.md) | Istoric de poziții eșantionat în PostgreSQL | Acceptat |
 | [004](004-transit-core.md) | Nucleu de transport (`Tursib.Transit`) ca bibliotecă pură, comună | Acceptat |
 | [005](005-external-live-source-thoreb.md) | Sursa reală de poziții live (Thoreb CANDY) ca referință, nu ca feed principal | Acceptat |
+| [006](006-simulation-engine.md) | Motor de simulare determinist, în proces, cu numere aleatoare comune | Acceptat |

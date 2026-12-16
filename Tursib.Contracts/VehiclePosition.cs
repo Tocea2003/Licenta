@@ -41,6 +41,12 @@ public sealed record VehiclePosition
 
     public int? DirectionId { get; init; }
 
+    /// <summary>
+    /// GTFS trip id the vehicle is running, when known (the schedule-mode simulator sets it;
+    /// legacy sources leave it null). Ground truth for the stage-3C trip matcher.
+    /// </summary>
+    public string? TripId { get; init; }
+
     public int? NextStationId { get; init; }
     public string? NextStationName { get; init; }
 

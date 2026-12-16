@@ -24,6 +24,7 @@ public static class PositionValidator
     public const double MaxLongitude = 24.41;
 
     public const double MaxSpeedKmh = 120;
+    public const int MaxTripIdLength = 64;
     public static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan MaxClockSkew = TimeSpan.FromSeconds(30);
 
@@ -65,6 +66,9 @@ public static class PositionValidator
 
         if (position.Occupancy is < 0 or > 100)
             return ValidationResult.Reject("invalid_occupancy", position);
+
+        if (position.TripId is { Length: > MaxTripIdLength })
+            return ValidationResult.Reject("invalid_trip_id", position);
 
         return ValidationResult.Ok(position);
     }

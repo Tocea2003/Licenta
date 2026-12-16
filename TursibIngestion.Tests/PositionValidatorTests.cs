@@ -128,4 +128,21 @@ public class PositionValidatorTests
         Assert.Equal("missing_route", Check(Valid() with { RouteId = 0 }).Reason);
         Assert.Equal("invalid_occupancy", Check(Valid() with { Occupancy = 140 }).Reason);
     }
+
+    [Fact]
+    public void AcceptsAReasonableTripId()
+    {
+        var result = Check(Valid() with { TripId = "1-0-abcd1234" });
+        Assert.True(result.IsValid);
+        Assert.Equal("1-0-abcd1234", result.Position!.TripId);
+    }
+
+    [Fact]
+    public void RejectsAnOverlongTripId()
+    {
+        var tooLong = new string('x', PositionValidator.MaxTripIdLength + 1);
+        Assert.Equal("invalid_trip_id", Check(Valid() with { TripId = tooLong }).Reason);
+        // Exactly the limit is still accepted.
+        Assert.True(Check(Valid() with { TripId = new string('x', PositionValidator.MaxTripIdLength) }).IsValid);
+    }
 }
