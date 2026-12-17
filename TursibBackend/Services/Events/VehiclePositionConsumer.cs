@@ -1,6 +1,7 @@
 using Confluent.Kafka;
 using Microsoft.Extensions.Options;
 using Tursib.Contracts;
+using TursibBackend.Services.Twin;
 
 namespace TursibBackend.Services.Events;
 
@@ -15,19 +16,24 @@ public sealed class VehiclePositionConsumer : BackgroundService
     private readonly LiveVehicleState state;
     private readonly HistorySampler sampler;
     private readonly HistoryQueue history;
+    private readonly TwinQueue? twin;
     private readonly ILogger<VehiclePositionConsumer> logger;
 
+    // twin is null when the digital twin is switched off (Twin:Enabled=false); the default
+    // parameter lets the DI container omit it then (it is not registered in that case).
     public VehiclePositionConsumer(
         IOptions<EventPipelineOptions> options,
         LiveVehicleState state,
         HistorySampler sampler,
         HistoryQueue history,
-        ILogger<VehiclePositionConsumer> logger)
+        ILogger<VehiclePositionConsumer> logger,
+        TwinQueue? twin = null)
     {
         this.options = options.Value;
         this.state = state;
         this.sampler = sampler;
         this.history = history;
+        this.twin = twin;
         this.logger = logger;
     }
 
@@ -67,8 +73,12 @@ public sealed class VehiclePositionConsumer : BackgroundService
                     if (result?.Message?.Value is { } value)
                     {
                         var position = ContractJson.TryDeserialize(value);
-                        if (position is not null && state.Upsert(position) && sampler.ShouldRecord(position))
-                            history.TryEnqueue(position);
+                        if (position is not null && state.Upsert(position))
+                        {
+                            twin?.TryEnqueue(position);
+                            if (sampler.ShouldRecord(position))
+                                history.TryEnqueue(position);
+                        }
                     }
                     if (result is not null)
                         consumer.StoreOffset(result);
