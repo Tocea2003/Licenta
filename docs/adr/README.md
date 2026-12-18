@@ -14,3 +14,5 @@ Deciziile de arhitectură ale proiectului TURSIB Digital Twin, în formatul lui 
 | [006](006-simulation-engine.md) | Motor de simulare determinist, în proces, cu numere aleatoare comune | Acceptat |
 | [007](007-trip-matching.md) | Trip matching — leagă pozițiile live de cursa planificată (scor + histereză) | Acceptat |
 | [008](008-digital-twin-service.md) | Digital twin în backend — coadă cu un singur cititor, grupuri SignalR per linie, GTFS-RT TripUpdates | Acceptat |
+| [009](009-headways-and-bunching.md) | Headway-uri și detecția bus bunching (perechi pe pattern-ul canonic, episoade cu histereză) | Acceptat |
+| [010](010-holding-control-and-experiments.md) | Politici de holding și experimente offline cu numere aleatoare comune | Acceptat |
