@@ -30,6 +30,15 @@ namespace BusSimulator
             Console.WriteLine($"📤 Publishing to: {publisher.Name}");
             var httpClient = new HttpClient();
 
+            var mode = (Environment.GetEnvironmentVariable("SIM_MODE") ?? "legacy").Trim().ToLowerInvariant();
+            if (mode == "schedule")
+            {
+                Console.WriteLine("🧭 SIM_MODE=schedule: driving the deterministic schedule simulation.");
+                await ScheduleMode.RunAsync(publisher, httpClient);
+                return;
+            }
+            Console.WriteLine("🧭 SIM_MODE=legacy: Firebase waypoint simulation.");
+
             List<RouteInfo> routes;
             int startupAttempt = 0;
             while (true)

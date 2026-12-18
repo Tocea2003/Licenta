@@ -29,7 +29,8 @@ Backend:
 docker compose --profile events up -d mosquitto redpanda redpanda-init redpanda-console ingestion  # event pipeline (Console: http://localhost:8081)
 cd TursibBackend && dotnet run                     # API on http://localhost:5022
 cd TursibBackend.Tests && dotnet test              # all backend tests
-dotnet test Tursib.Transit.Tests                   # transit core (pure, no DB)
+dotnet test Tursib.Transit.Tests                   # transit core + simulation engine (pure, no DB)
+SIM_MODE=schedule SIM_ROUTES=12 dotnet run --project BusSimulator  # schedule simulation (needs the API running)
 dotnet test TursibBackend.Tests --filter "FullyQualifiedName~RouteCalculatorServiceTests"
 dotnet test TursibBackend.Tests --filter "FullyQualifiedName~CorsTests.Preflight_RejectsUnknownOrigins"
 ```
@@ -75,7 +76,11 @@ Two paths, chosen per environment (see `docs/architecture/stage2-event-pipeline.
 - **Event pipeline (local, `docker compose --profile events`)**: `BusSimulator` with `PUBLISH_TARGETS=mqtt` publishes each bus on `tursib/vehicles/{routeId}/{vehicleId}/position` to Mosquitto. `TursibIngestion` validates and writes to Kafka topic `vehicle-positions` (key = vehicle id; rejects go to `vehicle-positions-dlq`). The backend consumes it only when `Kafka__BootstrapServers` is set (local: `localhost:19092`). It keeps `LiveVehicleState`, pushes batches over SignalR `/hubs/vehicles` (`snapshot`/`positions`/`removed`), samples history into `VehiclePositionHistory` (1 row/vehicle/5 s, 3-day retention) and serves GTFS-RT at `/gtfs-rt/vehicle-positions` (`?format=json`).
 - **Firebase (production on Render/Vercel)**: the simulator `PUT`s every ~0.5 s to `bus_locations/route_{routeId}_bus_{index}`. Entries not starting with `route_` are legacy and ignored. Without Kafka config the hub is not mapped (404).
 
-The frontend store `stores/liveBuses.ts` starts on Firebase immediately and switches to SignalR as soon as the hub sends data (falls back if the hub closes). `VITE_LIVE_SOURCE=firebase` disables the SignalR attempt. The .NET Dockerfiles build from the **repo root** (they share `Tursib.Contracts`; the backend also `Tursib.Transit`); Render's Docker context must be `.`.
+The frontend store `stores/liveBuses.ts` starts on Firebase immediately and switches to SignalR as soon as the hub sends data (falls back if the hub closes). `VITE_LIVE_SOURCE=firebase` disables the SignalR attempt. The .NET Dockerfiles build from the **repo root** (they share `Tursib.Contracts`; the backend and the simulator also `Tursib.Transit`); Render's Docker context must be `.`.
+
+### Simulation (schedule mode)
+
+`BusSimulator` has two modes (`SIM_MODE`, default `legacy`). **Legacy** is the old waypoint walk straight to Firebase (unchanged, so Render keeps working). **`SIM_MODE=schedule`** drives the deterministic engine in `Tursib.Transit/Simulation/` (`SimulationEngine`): it loads the twin network (`GET {BACKEND_URL}/api/twin/network?date=`, or a local `NETWORK_FILE` JSON), runs one vehicle per real GTFS trip, and publishes `VehiclePosition`s carrying `TripId`, direction, next stop and km/h through the same `IPositionPublisher` list (`PUBLISH_TARGETS`). This is both a realistic live feed and the ground truth for the stage-3C trip matcher. Env: `SIM_ROUTES` (comma-separated ids, default all), `SIM_SEND_TRIP_ID` (default true), `SIM_CLOCK_OFFSET_MIN` (int, shifts the sim clock — for night demos; the backend twin will later read the same value as `Twin:ClockOffsetMinutes`), `SIM_SEED`. The engine is pure and deterministic: every random draw is keyed by (seed, tripId, stopIndex, kind) so runs are reproducible and stage-4 holding experiments are paired (common random numbers). Dwell is headway-dependent, so bus bunching emerges; no holding is applied unless an `IHoldingPolicy` (stage 4, `Tursib.Transit/Control/`) is passed. Accelerated/experiment runs stay in-process (`SimulationEngine.RunToEnd` → `SimulationResult`), never through Kafka — the ingestion validator rejects non-fresh timestamps. See `docs/adr/006-simulation-engine.md`. `VehiclePosition.TripId` is optional (schema v1, ignored by older consumers); the validator rejects a `TripId` over 64 chars (`invalid_trip_id`).
 
 ## Frontend architecture
 
