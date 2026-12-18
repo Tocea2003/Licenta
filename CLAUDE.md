@@ -13,7 +13,8 @@ Deployables plus tests:
 - `BusSimulator/` – .NET console app that simulates buses along GTFS shapes and publishes positions to Firebase and/or MQTT (`PUBLISH_TARGETS`).
 - `TursibIngestion/` – .NET worker: MQTT → validation → Kafka (Redpanda). Local only.
 - `Tursib.Contracts/` – shared `VehiclePosition` record, topic names and JSON options (simulator, ingestion, backend).
-- `TursibBackend.Tests/`, `TursibIngestion.Tests/` – xUnit tests.
+- `Tursib.Transit/` – pure library (no EF/IO): the GTFS network of one service day, shape geometry and projection (digital twin core).
+- `TursibBackend.Tests/`, `TursibIngestion.Tests/`, `Tursib.Transit.Tests/` – xUnit tests.
 - `docs/` – ADRs (`docs/adr`) and architecture notes.
 
 The root `.gitignore` is a **whitelist** (`*` then `!folder/**`). A new top-level file or folder is ignored until it is added there.
@@ -28,6 +29,7 @@ Backend:
 docker compose --profile events up -d mosquitto redpanda redpanda-init redpanda-console ingestion  # event pipeline (Console: http://localhost:8081)
 cd TursibBackend && dotnet run                     # API on http://localhost:5022
 cd TursibBackend.Tests && dotnet test              # all backend tests
+dotnet test Tursib.Transit.Tests                   # transit core (pure, no DB)
 dotnet test TursibBackend.Tests --filter "FullyQualifiedName~RouteCalculatorServiceTests"
 dotnet test TursibBackend.Tests --filter "FullyQualifiedName~CorsTests.Preflight_RejectsUnknownOrigins"
 ```
@@ -58,6 +60,7 @@ CI (`.github/workflows/ci.yml`) runs backend tests, the simulator build, fronten
   1. **Schedule-based** (tried first): builds a per-day index of real trips from `StopTimes`, filtered by `ServiceCalendars` and `ServiceCalendarDates` exceptions for that date, and runs a time-dependent earliest-arrival search with walking links between stops within 500 m. Supports depart-at and arrive-by, and enumerates successive real departures.
   2. **Estimated Dijkstra** (fallback when there is no calendar/schedule for that date): graph of consecutive stops per route plus walking edges, travel time from average speed.
   Both are cached in `IMemoryCache` (5 min). All reference-data cache entries (routes, stations, shapes, schedules, routing graphs) are created with `ReferenceDataCache.EntryOptions`, and admin actions marked `[InvalidatesReferenceData]` plus the GTFS import evict them at once. Tests in `RouteCalculatorServiceTests` cover both paths; a result starting exactly at the requested time means the estimated fallback ran.
+- **Transit core** (`Tursib.Transit`, ADR-004): `TransitNetworkBuilder` turns GTFS rows + the day's active services into a `TransitNetwork` (stops, `ShapeGeometry`, `TripPattern` with stop distances in metres along the shape, `ScheduledTrip` with seconds since service-day start, may pass 86 400). The feed has no `shape_dist_traveled`, so stop distances come from projecting stops onto the shape; a DP over every pass of the shape keeps them non-decreasing (loops, out-and-back). Missing shapes are synthesized from stop coordinates (`stops:{patternId}`); problems go to a warnings list, not exceptions. Backend side: `Services/Gtfs/ServiceCalendarQuery` (active service ids, also used by the planner), `Services/Twin/TransitNetworkLoader` (EF → `GtfsSnapshot`), `TransitNetworkProvider` (singleton, last 2 dates, dropped on `ReferenceDataCache.Invalidate()` via its `ChangeToken`), and public `GET /api/twin/network?date=yyyy-MM-dd` (default today in Europe/Bucharest, 404 without service) returning `TransitNetworkDto` (`TransitNetwork.FromDto` rebuilds it).
 - Ticket purchase uses `PaymentSimulatorService` (Luhn check, special test card numbers trigger declines); no real payment provider.
 - Database: PostgreSQL hosted on Supabase (Npgsql provider). All data access is LINQ (no raw SQL), so the InMemory provider works in unit tests. Migrations run on startup. Locally, put the connection string in user-secrets (`dotnet user-secrets set "ConnectionStrings:DefaultConnection" "..." --project TursibBackend`, Development only) or use a local Postgres (`appsettings.Development.json` points at `Host=localhost;Database=tursib_dev`); production reads `ConnectionStrings__DefaultConnection` on Render. Use the Supabase **Session pooler** host (IPv4); the direct host is IPv6-only.
 - Maintenance CLI (runs after migrations, then exits): `dotnet run -- copy-from-sqlite <TursibDb.db>` copies the old SQLite database into an empty target; `dotnet run -- import-gtfs <folder>` re-imports a GTFS feed in one transaction. Both reset Postgres identity sequences after inserting explicit ids.
@@ -72,7 +75,7 @@ Two paths, chosen per environment (see `docs/architecture/stage2-event-pipeline.
 - **Event pipeline (local, `docker compose --profile events`)**: `BusSimulator` with `PUBLISH_TARGETS=mqtt` publishes each bus on `tursib/vehicles/{routeId}/{vehicleId}/position` to Mosquitto. `TursibIngestion` validates and writes to Kafka topic `vehicle-positions` (key = vehicle id; rejects go to `vehicle-positions-dlq`). The backend consumes it only when `Kafka__BootstrapServers` is set (local: `localhost:19092`). It keeps `LiveVehicleState`, pushes batches over SignalR `/hubs/vehicles` (`snapshot`/`positions`/`removed`), samples history into `VehiclePositionHistory` (1 row/vehicle/5 s, 3-day retention) and serves GTFS-RT at `/gtfs-rt/vehicle-positions` (`?format=json`).
 - **Firebase (production on Render/Vercel)**: the simulator `PUT`s every ~0.5 s to `bus_locations/route_{routeId}_bus_{index}`. Entries not starting with `route_` are legacy and ignored. Without Kafka config the hub is not mapped (404).
 
-The frontend store `stores/liveBuses.ts` starts on Firebase immediately and switches to SignalR as soon as the hub sends data (falls back if the hub closes). `VITE_LIVE_SOURCE=firebase` disables the SignalR attempt. The .NET Dockerfiles build from the **repo root** (they share `Tursib.Contracts`); Render's Docker context must be `.`.
+The frontend store `stores/liveBuses.ts` starts on Firebase immediately and switches to SignalR as soon as the hub sends data (falls back if the hub closes). `VITE_LIVE_SOURCE=firebase` disables the SignalR attempt. The .NET Dockerfiles build from the **repo root** (they share `Tursib.Contracts`; the backend also `Tursib.Transit`); Render's Docker context must be `.`.
 
 ## Frontend architecture
 

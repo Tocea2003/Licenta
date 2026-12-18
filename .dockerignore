@@ -13,6 +13,7 @@
 TursibFrontend/
 TursibBackend.Tests/
 TursibIngestion.Tests/
+Tursib.Transit.Tests/
 docs/
 *.docx
 *.md

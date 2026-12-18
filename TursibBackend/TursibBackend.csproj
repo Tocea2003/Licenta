@@ -34,6 +34,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Tursib.Contracts\Tursib.Contracts.csproj" />
+    <ProjectReference Include="..\Tursib.Transit\Tursib.Transit.csproj" />
   </ItemGroup>
 
   <ItemGroup>

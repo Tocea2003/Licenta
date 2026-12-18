@@ -9,3 +9,5 @@ Deciziile de arhitectură ale proiectului TURSIB Digital Twin, în formatul lui 
 | [001](001-mqtt-and-kafka-event-pipeline.md) | MQTT pentru dispozitive, Kafka (Redpanda) ca log de evenimente | Acceptat |
 | [002](002-signalr-with-firebase-fallback.md) | SignalR pentru harta live, Firebase ca rezervă | Acceptat |
 | [003](003-sampled-position-history.md) | Istoric de poziții eșantionat în PostgreSQL | Acceptat |
+| [004](004-transit-core.md) | Nucleu de transport (`Tursib.Transit`) ca bibliotecă pură, comună | Acceptat |
+| [005](005-external-live-source-thoreb.md) | Sursa reală de poziții live (Thoreb CANDY) ca referință, nu ca feed principal | Acceptat |

@@ -423,44 +423,11 @@ namespace TursibBackend.Services
         }
 
         /// <summary>
-        /// ServiceId-urile care circulă în data dată: calendarele săptămânale valabile în acea zi,
-        /// fără cele anulate în calendar_dates (exception_type 2), plus cele adăugate (exception_type 1).
-        /// Datele sunt stocate ca "yyyy-MM-dd", deci comparația lexicografică e corectă.
+        /// ServiceId-urile care circulă în data dată (calendar + excepții).
+        /// Logica e în <see cref="Gtfs.ServiceCalendarQuery"/>, comună cu digital twin-ul.
         /// </summary>
-        public async Task<List<string>> GetActiveServiceIdsAsync(DateTime targetDate)
-        {
-            var date = targetDate.ToString("yyyy-MM-dd");
-            var inRange = _context.ServiceCalendars
-                .AsNoTracking()
-                .Where(sc => string.Compare(sc.StartDate, date) <= 0 && string.Compare(sc.EndDate, date) >= 0);
-
-            var weekly = targetDate.DayOfWeek switch
-            {
-                DayOfWeek.Monday => inRange.Where(sc => sc.Monday),
-                DayOfWeek.Tuesday => inRange.Where(sc => sc.Tuesday),
-                DayOfWeek.Wednesday => inRange.Where(sc => sc.Wednesday),
-                DayOfWeek.Thursday => inRange.Where(sc => sc.Thursday),
-                DayOfWeek.Friday => inRange.Where(sc => sc.Friday),
-                DayOfWeek.Saturday => inRange.Where(sc => sc.Saturday),
-                _ => inRange.Where(sc => sc.Sunday)
-            };
-
-            var active = (await weekly.Select(sc => sc.ServiceId).ToListAsync()).ToHashSet();
-
-            var exceptions = await _context.ServiceCalendarDates
-                .AsNoTracking()
-                .Where(cd => cd.Date == date)
-                .ToListAsync();
-            foreach (var ex in exceptions)
-            {
-                if (ex.ExceptionType == ServiceCalendarDate.ServiceRemoved)
-                    active.Remove(ex.ServiceId);
-                else if (ex.ExceptionType == ServiceCalendarDate.ServiceAdded)
-                    active.Add(ex.ServiceId);
-            }
-
-            return active.ToList();
-        }
+        public async Task<List<string>> GetActiveServiceIdsAsync(DateTime targetDate) =>
+            (await Gtfs.ServiceCalendarQuery.ActiveServiceIdsAsync(_context, DateOnly.FromDateTime(targetDate))).ToList();
 
         #endregion
 

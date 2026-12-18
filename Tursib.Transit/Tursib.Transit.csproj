@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Pure model of the GTFS network for one service day (no EF, no IO), shared by the
+       backend and, later, the schedule simulator, trip matcher and headway analysis. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Tursib.Transit</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tursib.Transit.Tests" />
+  </ItemGroup>
+
+</Project>

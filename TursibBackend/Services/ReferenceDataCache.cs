@@ -18,6 +18,13 @@ public sealed class ReferenceDataCache
             .SetAbsoluteExpiration(ttl)
             .AddExpirationToken(new CancellationChangeToken(Volatile.Read(ref _cts).Token));
 
+    /// <summary>
+    /// Fires on the next <see cref="Invalidate"/>. For caches that do not live in
+    /// <see cref="IMemoryCache"/> (e.g. the per-day transit networks): read it before loading
+    /// and drop the result once <see cref="IChangeToken.HasChanged"/> is true.
+    /// </summary>
+    public IChangeToken ChangeToken => new CancellationChangeToken(Volatile.Read(ref _cts).Token);
+
     /// <summary>Evicts every entry created with <see cref="EntryOptions"/> so far.</summary>
     public void Invalidate()
     {
