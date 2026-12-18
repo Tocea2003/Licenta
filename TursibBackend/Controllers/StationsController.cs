@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using TursibBackend.Data;
+using TursibBackend.Services;
 using TursibBackend.Models;
 using System.Diagnostics;
 
@@ -15,10 +16,12 @@ namespace TursibBackend.Controllers
         private readonly ApplicationDbContext _context;
         private readonly IMemoryCache _cache;
         private readonly ILogger<StationsController> _logger;
+        private readonly ReferenceDataCache _referenceCache;
         private const int CACHE_DURATION_MINUTES = 30;
 
-        public StationsController(ApplicationDbContext context, IMemoryCache cache, ILogger<StationsController> logger)
+        public StationsController(ApplicationDbContext context, IMemoryCache cache, ILogger<StationsController> logger, ReferenceDataCache referenceCache)
         {
+            _referenceCache = referenceCache;
             _context = context;
             _cache = cache;
             _logger = logger;
@@ -45,7 +48,7 @@ namespace TursibBackend.Controllers
             var stations = await _context.Stations.ToListAsync();
             
             // Salvează în cache
-            _cache.Set(cacheKey, stations, TimeSpan.FromMinutes(CACHE_DURATION_MINUTES));
+            _cache.Set(cacheKey, stations, _referenceCache.EntryOptions(TimeSpan.FromMinutes(CACHE_DURATION_MINUTES)));
             
             stopwatch.Stop();
             _logger.LogInformation("📊 Stations loaded from DB - Response time: {ElapsedMs}ms, Count: {Count} (cached for {Minutes}min)", 
@@ -81,7 +84,7 @@ namespace TursibBackend.Controllers
             }
 
             // Salvează în cache
-            _cache.Set(cacheKey, station, TimeSpan.FromMinutes(CACHE_DURATION_MINUTES));
+            _cache.Set(cacheKey, station, _referenceCache.EntryOptions(TimeSpan.FromMinutes(CACHE_DURATION_MINUTES)));
             
             stopwatch.Stop();
             _logger.LogInformation("📊 Station {StationId} loaded from DB - Response time: {ElapsedMs}ms (cached for {Minutes}min)", 
@@ -120,7 +123,7 @@ namespace TursibBackend.Controllers
                 .OrderBy(r => r.RouteNumber)
                 .ToListAsync();
 
-            _cache.Set(cacheKey, routes, TimeSpan.FromMinutes(CACHE_DURATION_MINUTES));
+            _cache.Set(cacheKey, routes, _referenceCache.EntryOptions(TimeSpan.FromMinutes(CACHE_DURATION_MINUTES)));
 
             stopwatch.Stop();
             _logger.LogInformation("📊 Station {StationId} routes loaded from DB - Response time: {ElapsedMs}ms, Count: {Count}", 
@@ -169,7 +172,7 @@ namespace TursibBackend.Controllers
                     DepartureTime = st.DepartureTime
                 }).ToListAsync();
 
-            _cache.Set(cacheKey, schedule, TimeSpan.FromMinutes(CACHE_DURATION_MINUTES));
+            _cache.Set(cacheKey, schedule, _referenceCache.EntryOptions(TimeSpan.FromMinutes(CACHE_DURATION_MINUTES)));
 
             stopwatch.Stop();
             _logger.LogInformation("📊 Station {StationId} schedule loaded from DB - Response time: {ElapsedMs}ms, Count: {Count}", 

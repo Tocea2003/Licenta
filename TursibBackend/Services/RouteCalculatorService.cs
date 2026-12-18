@@ -15,6 +15,7 @@ namespace TursibBackend.Services
         private readonly ApplicationDbContext _context;
         private readonly IMemoryCache _cache;
         private readonly ILogger<RouteCalculatorService> _logger;
+        private readonly ReferenceDataCache? _referenceCache;
         private const double WALKING_SPEED_KM_PER_HOUR = 5.0; // Viteza medie de mers pe jos
         private const double MAX_WALKING_DISTANCE_KM = 0.5; // Distanța maximă pentru walking (500m)
         private const int TRANSFER_PENALTY_MINUTES = 5; // Penalitate pentru fiecare transfer
@@ -26,12 +27,16 @@ namespace TursibBackend.Services
 
         private record GraphCacheEntry(TransportGraph Graph, List<RouteModel> AllRoutes, List<Station> AllStations);
 
-        public RouteCalculatorService(ApplicationDbContext context, IMemoryCache cache, ILogger<RouteCalculatorService> logger)
+        public RouteCalculatorService(ApplicationDbContext context, IMemoryCache cache, ILogger<RouteCalculatorService> logger, ReferenceDataCache? referenceCache = null)
         {
+            _referenceCache = referenceCache;
             _context = context;
             _cache = cache;
             _logger = logger;
         }
+
+        private MemoryCacheEntryOptions CacheOptions(TimeSpan ttl) =>
+            _referenceCache?.EntryOptions(ttl) ?? new MemoryCacheEntryOptions().SetAbsoluteExpiration(ttl);
 
         private async Task<GraphCacheEntry> GetOrBuildGraphAsync(HashSet<int>? activeRouteIds = null)
         {
@@ -53,7 +58,7 @@ namespace TursibBackend.Services
 
             var graph = BuildTransportGraph(allRoutes, allStations, activeRouteIds);
             var entry = new GraphCacheEntry(graph, allRoutes, allStations);
-            _cache.Set(cacheKey, entry, TimeSpan.FromMinutes(5));
+            _cache.Set(cacheKey, entry, CacheOptions(TimeSpan.FromMinutes(5)));
             return entry;
         }
 
@@ -803,7 +808,7 @@ namespace TursibBackend.Services
                 return cached.Index;
 
             var index = await BuildScheduleIndexAsync(targetDate);
-            _cache.Set(cacheKey, new ScheduleCacheEntry(index), TimeSpan.FromMinutes(5));
+            _cache.Set(cacheKey, new ScheduleCacheEntry(index), CacheOptions(TimeSpan.FromMinutes(5)));
             return index;
         }
 

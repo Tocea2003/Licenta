@@ -32,6 +32,32 @@ export function parseBusLocations(raw: Record<string, unknown> | null | undefine
   return buses
 }
 
+/** După cât timp fără poziție nouă considerăm autobuzul oprit (ca StaleAfterSeconds din backend). */
+export const STALE_AFTER_SECONDS = 120
+
+/**
+ * `timestamp` din contract este Unix în secunde; acceptăm și milisecunde (valori ≥ 1e11).
+ * Întoarce null dacă lipsește sau nu e un număr valid.
+ */
+export function timestampToMs(timestamp: unknown): number | null {
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) return null
+  return timestamp >= 1e11 ? timestamp : timestamp * 1000
+}
+
+/** True dacă poziția e mai veche decât `maxAgeSeconds`. Fără timestamp nu putem ști, deci nu e veche. */
+export function isStaleBus(bus: Pick<BusLocation, 'timestamp'>, now = Date.now(), maxAgeSeconds = STALE_AFTER_SECONDS): boolean {
+  const ms = timestampToMs(bus.timestamp)
+  return ms !== null && now - ms > maxAgeSeconds * 1000
+}
+
+/**
+ * Scoate autobuzele care nu au mai trimis poziție de `maxAgeSeconds`
+ * (simulatorul nu șterge intrările din Firebase, deci autobuzele oprite ar rămâne pe hartă).
+ */
+export function dropStaleBuses(buses: BusLocation[], now = Date.now(), maxAgeSeconds = STALE_AFTER_SECONDS): BusLocation[] {
+  return buses.filter(bus => !isStaleBus(bus, now, maxAgeSeconds))
+}
+
 export interface VisibleBusOptions {
   userLocation?: { lat: number; lon: number } | null
   selectedRouteId?: number | null

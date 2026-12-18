@@ -140,6 +140,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { Chart, registerables } from 'chart.js'
 import { useLiveBusesStore } from '@/stores/liveBuses'
 import type { BusLocation } from '@/types/bus'
+import { throttle } from '@/utils/throttle'
 import { useLanguage } from '@/composables/useLanguage'
 
 Chart.register(...registerables)
@@ -210,15 +211,10 @@ const demoAvgOccupancy = 42
 
 const liveBusesStore = useLiveBusesStore()
 let chartsReady = false
-let lastLiveUpdate = 0
 
-// Pozițiile live vin din store-ul partajat; actualizăm statisticile cel mult o dată la 5 s.
-function applyLiveBuses(source: BusLocation[]) {
-  if (!chartsReady) return
-  const now = Date.now()
-  if (now - lastLiveUpdate < 5000) return
-  lastLiveUpdate = now
-
+// Pozițiile live vin din store-ul partajat; actualizăm statisticile cel mult o dată la 5 s,
+// cu un apel final pe ultimele date (altfel ultima actualizare dintr-o rafală se pierdea).
+const applyLiveBuses = throttle((source: BusLocation[]) => {
   const buses: Bus[] = source.map((bus) => ({
     id: bus.id,
     route: bus.routeNumber || String(bus.routeId) || 'N/A',
@@ -236,9 +232,11 @@ function applyLiveBuses(source: BusLocation[]) {
   const totalOccupancy = buses.reduce((sum, bus) => sum + bus.occupancy, 0)
   stats.value.avgOccupancy = Math.round(totalOccupancy / buses.length)
   updateChartsWithBuses(buses)
-}
+}, 5000)
 
-watch(() => liveBusesStore.buses, applyLiveBuses)
+watch(() => liveBusesStore.buses, buses => {
+  if (chartsReady) applyLiveBuses(buses)
+})
 
 const loadStatistics = async () => {
   try {
@@ -434,6 +432,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   liveBusesStore.unsubscribe()
+  applyLiveBuses.cancel()
 
   // Destroy charts
   if (occupancyChart) occupancyChart.destroy()

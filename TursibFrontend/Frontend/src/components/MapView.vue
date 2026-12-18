@@ -683,6 +683,7 @@ import { useFavorites } from '@/composables/useFavorites'
 import type { BusLocation, StationEta } from '@/types/bus'
 import { computeStationEtas, selectVisibleBuses } from '@/utils/liveBuses'
 import { useLiveBusesStore } from '@/stores/liveBuses'
+import { throttle } from '@/utils/throttle'
 import { haversineKm, findNearestStation, trimShapeToStations } from '@/utils/geo'
 import { fetchOsrmRoute } from '@/services/osrmService'
 import { buildBusSegmentPath, buildWalkingPath } from '@/services/tripGeometry'
@@ -1323,49 +1324,46 @@ onMounted(async () => {
   }, 50)
 })
 
-// Watch pentru monitorizarea autobuzelor și trimiterea notificărilor
-// Optimizat cu debounce și cache pentru stația monitorizată
-let notificationCheckTimeout: number | null = null
+// Watch pentru monitorizarea autobuzelor și trimiterea notificărilor.
+// Throttle (nu debounce): pozițiile vin la ~500 ms, deci un debounce de 3 s nu ar rula niciodată.
+// Rulează cel mult o dată la 3 s, cu un apel final pe ultimele date.
 let cachedMonitoredStation: Station | null = null
 let cachedMonitoredStationId: number | null = null
 
-watch(liveBuses, (buses) => {
-  if (notificationCheckTimeout) {
-    clearTimeout(notificationCheckTimeout)
+const checkArrivalNotifications = throttle((buses: typeof liveBuses.value) => {
+  const notificationSettings = getNotificationSettings()
+  
+  if (!notificationSettings.enabled || !notificationSettings.stationId) {
+    cachedMonitoredStation = null
+    cachedMonitoredStationId = null
+    return
   }
   
-  notificationCheckTimeout = setTimeout(() => {
-    const notificationSettings = getNotificationSettings()
+  // Cache pentru stația monitorizată
+  if (cachedMonitoredStationId !== notificationSettings.stationId) {
+    cachedMonitoredStation = props.allStations?.find(
+      s => s.id === notificationSettings.stationId
+    ) || null
+    cachedMonitoredStationId = notificationSettings.stationId
+  }
+  
+  if (cachedMonitoredStation && buses.length > 0) {
+    // Conversie eficientă - reutilizăm obiectele dacă sunt deja în format corect
+    const busLocations = buses.map(bus => ({
+      id: bus.id,
+      latitude: bus.latitude,
+      longitude: bus.longitude,
+      routeId: bus.routeId,
+      speed: bus.speed,
+      occupancy: (bus as any).occupancy
+    }))
     
-    if (!notificationSettings.enabled || !notificationSettings.stationId) {
-      cachedMonitoredStation = null
-      cachedMonitoredStationId = null
-      return
-    }
-    
-    // Cache pentru stația monitorizată
-    if (cachedMonitoredStationId !== notificationSettings.stationId) {
-      cachedMonitoredStation = props.allStations?.find(
-        s => s.id === notificationSettings.stationId
-      ) || null
-      cachedMonitoredStationId = notificationSettings.stationId
-    }
-    
-    if (cachedMonitoredStation && buses.length > 0) {
-      // Conversie eficientă - reutilizăm obiectele dacă sunt deja în format corect
-      const busLocations = buses.map(bus => ({
-        id: bus.id,
-        latitude: bus.latitude,
-        longitude: bus.longitude,
-        routeId: bus.routeId,
-        speed: bus.speed,
-        occupancy: (bus as any).occupancy
-      }))
-      
-      checkBusNotifications(busLocations, cachedMonitoredStation)
-    }
-  }, 3000) // Verifică la 3 secunde pentru a reduce load-ul
-}, { deep: false })
+    checkBusNotifications(busLocations, cachedMonitoredStation)
+  }
+}, 3000)
+
+watch(liveBuses, buses => checkArrivalNotifications(buses), { deep: false })
+onUnmounted(() => checkArrivalNotifications.cancel())
 
 // Funcție pentru a obține culoarea unui autobuz în funcție de routeId
 const getBusColor = (routeId: number): string => {

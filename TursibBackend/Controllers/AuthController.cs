@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using TursibBackend.Data;
 using TursibBackend.Models;
@@ -12,6 +13,7 @@ namespace TursibBackend.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [EnableRateLimiting(RateLimitSettings.AuthPolicy)]
     public class AuthController : ControllerBase
     {
         private readonly ApplicationDbContext _context;

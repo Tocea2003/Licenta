@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using TursibBackend.Data;
+using TursibBackend.Services;
 using TursibBackend.Models;
 using System.Diagnostics;
 
@@ -15,10 +16,12 @@ namespace TursibBackend.Controllers
         private readonly ApplicationDbContext _context;
         private readonly IMemoryCache _cache;
         private readonly ILogger<RoutesController> _logger;
+        private readonly ReferenceDataCache _referenceCache;
         private const int CACHE_DURATION_MINUTES = 30;
 
-        public RoutesController(ApplicationDbContext context, IMemoryCache cache, ILogger<RoutesController> logger)
+        public RoutesController(ApplicationDbContext context, IMemoryCache cache, ILogger<RoutesController> logger, ReferenceDataCache referenceCache)
         {
+            _referenceCache = referenceCache;
             _context = context;
             _cache = cache;
             _logger = logger;
@@ -45,7 +48,7 @@ namespace TursibBackend.Controllers
             var routes = await _context.Routes.ToListAsync();
             
             // Salvează în cache pentru 30 minute
-            _cache.Set(cacheKey, routes, TimeSpan.FromMinutes(CACHE_DURATION_MINUTES));
+            _cache.Set(cacheKey, routes, _referenceCache.EntryOptions(TimeSpan.FromMinutes(CACHE_DURATION_MINUTES)));
             
             stopwatch.Stop();
             _logger.LogInformation("📊 Database query completed - Response time: {ElapsedMs}ms (cached for {Minutes}min)", 
@@ -81,7 +84,7 @@ namespace TursibBackend.Controllers
             }
 
             // Salvează în cache
-            _cache.Set(cacheKey, route, TimeSpan.FromMinutes(CACHE_DURATION_MINUTES));
+            _cache.Set(cacheKey, route, _referenceCache.EntryOptions(TimeSpan.FromMinutes(CACHE_DURATION_MINUTES)));
             
             stopwatch.Stop();
             _logger.LogInformation("📊 Route {RouteId} loaded from DB - Response time: {ElapsedMs}ms (cached for {Minutes}min)", 
@@ -128,7 +131,7 @@ namespace TursibBackend.Controllers
                 .ToListAsync();
 
             // Salvează în cache
-            _cache.Set(cacheKey, stations, TimeSpan.FromMinutes(CACHE_DURATION_MINUTES));
+            _cache.Set(cacheKey, stations, _referenceCache.EntryOptions(TimeSpan.FromMinutes(CACHE_DURATION_MINUTES)));
             
             stopwatch.Stop();
             _logger.LogInformation("📊 Route {RouteId} stations loaded from DB - Response time: {ElapsedMs}ms, Count: {Count} (cached for {Minutes}min)", 

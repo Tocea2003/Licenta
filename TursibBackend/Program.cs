@@ -68,30 +68,51 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 
-// --- Rate Limiting ---
+// Reference data cache (routes, stations, shapes, schedules): one token evicts it all after admin edits
+builder.Services.AddSingleton<ReferenceDataCache>();
+
+// --- Forwarded headers ---
+// Render (and any reverse proxy) puts the client IP in X-Forwarded-For; without this every
+// request would share the proxy's IP and therefore one rate-limit partition.
+builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+                             | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
+    // The proxy's address is not known in advance; ForwardLimit = 1 (default) only trusts the
+    // last hop, which the proxy itself appends, so a client cannot spoof its partition.
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+// --- Rate Limiting (per client IP, limits from the "RateLimiting" section) ---
+builder.Services.Configure<RateLimitSettings>(builder.Configuration.GetSection(RateLimitSettings.SectionName));
+static string ClientPartition(HttpContext context) =>
+    context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+static RateLimitSettings Limits(HttpContext context) =>
+    context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<RateLimitSettings>>().Value;
+
 builder.Services.AddRateLimiter(options =>
 {
-    options.RejectionStatusCode = 429;
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-    // Global policy: 100 requests per minute per IP
-    options.AddPolicy("general", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions
+    // Whole API. SignalR hubs are excluded: a WebSocket is one long request, but the
+    // long-polling fallback would burn through the window in seconds.
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        context.Request.Path.StartsWithSegments("/hubs")
+            ? RateLimitPartition.GetNoLimiter("hubs")
+            : RateLimitPartition.GetFixedWindowLimiter(ClientPartition(context), _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 100,
+                PermitLimit = Limits(context).GeneralPermitLimit,
                 Window = TimeSpan.FromMinutes(1)
             }));
 
-    // Strict policy for auth endpoints: 10 requests per minute per IP
-    options.AddPolicy("auth", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 10,
-                Window = TimeSpan.FromMinutes(1)
-            }));
+    // Login, register and Google sign-in (applied with [EnableRateLimiting] on AuthController)
+    options.AddPolicy(RateLimitSettings.AuthPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(ClientPartition(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = Limits(context).AuthPermitLimit,
+            Window = TimeSpan.FromMinutes(1)
+        }));
 });
 
 // Configurare CORS: exact origins only (no wildcard/substring matching)
@@ -195,6 +216,9 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
+// Client IP from the reverse proxy, before anything that partitions by IP
+app.UseForwardedHeaders();
+
 // --- Security Headers ---
 app.Use(async (context, next) =>
 {
@@ -234,7 +258,7 @@ if (eventPipelineEnabled)
 }
 
 // Endpoint pentru import GTFS
-app.MapPost("/api/import-gtfs", async (ApplicationDbContext db, IConfiguration config, ILogger<Program> logger) =>
+app.MapPost("/api/import-gtfs", async (ApplicationDbContext db, IConfiguration config, ILogger<Program> logger, ReferenceDataCache referenceCache) =>
 {
     try
     {
@@ -243,6 +267,7 @@ app.MapPost("/api/import-gtfs", async (ApplicationDbContext db, IConfiguration c
             ?? throw new InvalidOperationException("GTFS path not configured");
 
         await new TursibBackend.GTFSImporter(db, gtfsPath).ImportAllAsync();
+        referenceCache.Invalidate();
         return Results.Ok(new { message = "GTFS import completed successfully" });
     }
     catch (Exception ex)
