@@ -1,6 +1,6 @@
 # Roadmap — TURSIB Digital Twin (master ASE)
 
-Plan până la predare. Țintă: ~**15 ianuarie 2027**. Ultima actualizare: 2026-12-18.
+Plan până la predare. Țintă: ~**15 ianuarie 2027**. Ultima actualizare: 2026-12-18 (seara).
 
 Prioritatea e miezul lucrării: etapele 3–5, documentația de inginerie de sistem și rezultatele
 de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e opțional, la final.
@@ -15,9 +15,12 @@ de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e op�
 | 3A — nucleu de transport (`Tursib.Transit`) | ✅ PR #22 |
 | 3B — motor de simulare determinist | ✅ PR #23 |
 | 3C — trip matcher | ✅ PR #24 |
-| 3D — serviciul twin în backend (SignalR, GTFS-RT cu trip_id) | 🔧 în lucru |
-| 4 — headway, bus bunching, control holding | ⏳ neînceput |
-| 1 — documentație SE (cerințe, C4, scenarii de calitate) | ⏳ restantă |
+| 3D — serviciul twin în backend (SignalR, GTFS-RT cu trip_id) | ✅ PR #25 |
+| 4A — headway + detecție bus bunching | ✅ PR #26 |
+| 4B — politici de holding + experimente offline | ✅ PR #27 (rezultate în `docs/experiments/stage4-holding.md`) |
+| 4D — consola dispecer (Marey, headway, episoade) | ✅ PR #28 (nevăzută încă într-un browser) |
+| 4C — bucla de control live prin MQTT | ⏳ opțională, neînceput |
+| 1 — documentație SE (cerințe, C4, scenarii de calitate, trasabilitate) | ✅ scrisă (PR de docs); de revizuit |
 | 5 — observabilitate + testare (încărcare, toleranță la erori) | ⏳ neînceput |
 
 ## Calendar

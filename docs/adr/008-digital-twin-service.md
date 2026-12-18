@@ -4,7 +4,7 @@
 - **Data:** 2026-12-17
 
 ## Context
-Etapa 3D are nevoie de un *digital twin* care să rănească în timp real: să asculte feed-ul live de
+Etapa 3D are nevoie de un *digital twin* care să ruleze în timp real: să asculte feed-ul live de
 poziții (Kafka, etapa 2), să lege fiecare poziție de o cursă din orar cu `TripMatcher` (ADR-007),
 să țină o stare vie a rețelei (vehicule cu cursa potrivită, progresul pe traseu, întârzierea și
 predicții per stație) și să o pună la dispoziția hărții, a feed-ului GTFS-RT și a uneltelor de
