@@ -39,14 +39,18 @@ public sealed record ExtraTrip(string TemplateTripId, int ShiftSec) : Perturbati
 /// <summary>
 /// What to simulate: which routes (and optionally one direction), the service-day window in
 /// seconds, and the disturbances to apply. A trip is driven by a vehicle when it starts within
-/// [<paramref name="StartSec"/>, <paramref name="EndSec"/>].
+/// [<paramref name="StartSec"/>, <paramref name="EndSec"/>]. <paramref name="HorizonSec"/>
+/// (default: <paramref name="EndSec"/>) is how far <see cref="SimulationEngine.RunToEnd"/> runs
+/// the clock; experiments set it later than <c>EndSec</c> so the trips that start in the window
+/// can finish.
 /// </summary>
 public sealed record SimulationScenario(
     IReadOnlyList<int> RouteIds,
     int? DirectionId,
     int StartSec,
     int EndSec,
-    IReadOnlyList<Perturbation> Perturbations);
+    IReadOnlyList<Perturbation> Perturbations,
+    int? HorizonSec = null);
 
 /// <summary>
 /// The live state of one vehicle. <paramref name="Status"/> is one of

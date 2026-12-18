@@ -18,6 +18,13 @@ namespace BusSimulator
 
         static async Task Main(string[] args)
         {
+            // Offline stage-4B experiment: runs in process and exits, before any health server or publisher starts.
+            if (args.Length > 0 && args[0].Equals("experiment", StringComparison.OrdinalIgnoreCase))
+            {
+                Environment.ExitCode = await ExperimentCommand.RunAsync(args[1..]);
+                return;
+            }
+
             // Start a minimal HTTP server so Render sees this as a healthy web service
             var port = Environment.GetEnvironmentVariable("PORT") ?? "10000";
             var healthServer = StartHealthServer(port);

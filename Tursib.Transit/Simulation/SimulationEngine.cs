@@ -44,6 +44,16 @@ public sealed class SimulationEngine
         public int PendingBoardings;
         public double PendingHold;
 
+        // The hold (if any) starts when boarding ends; before that the vehicle is "dwelling".
+        public double HoldStartSec = double.PositiveInfinity;
+
+        // Neighbours on the same route/direction, by scheduled start (for scheduled headway).
+        public Vehicle? Prev;
+        public Vehicle? Next;
+
+        // Actual departure time from each stop (NaN until it leaves), for backward headways.
+        public double[] DepTimes = [];
+
         public int Load;
         public double HeadingDeg;
         public readonly List<TrajectorySample> Trajectory = [];
@@ -59,6 +69,8 @@ public sealed class SimulationEngine
     private readonly List<Vehicle> _vehicles = [];
     private readonly Dictionary<(string TripId, int StopIndex), int> _delays = new();
     private readonly Dictionary<(int RouteId, int DirectionId, int StopId), double> _lastDeparture = new();
+    // When the last vehicle to reach the stop will (or did) leave it; the "leader" a control sees.
+    private readonly Dictionary<(int RouteId, int DirectionId, int StopId), double> _plannedDeparture = new();
     private readonly Dictionary<(int RouteId, int DirectionId), double> _defaultHeadway = new();
 
     private readonly List<StopEvent> _stopEvents = [];
@@ -108,17 +120,28 @@ public sealed class SimulationEngine
     /// Runs the whole scenario from <see cref="SimulationScenario.StartSec"/> to
     /// <see cref="SimulationScenario.EndSec"/> at <see cref="SimulationOptions.TickSec"/>,
     /// sampling a trajectory point per active vehicle each tick, and returns the ground truth.
+    /// Experiments pass <c>recordTrajectories: false</c> (only stop events and holds are kept),
+    /// which is much faster and gives the same stop events.
     /// </summary>
-    public SimulationResult RunToEnd()
+    public SimulationResult RunToEnd(bool recordTrajectories = true)
     {
+        var horizon = Math.Max(_sc.EndSec, _sc.HorizonSec ?? _sc.EndSec);
+        if (!recordTrajectories)
+        {
+            // Event processing does not depend on the tick, so one big step gives the same stop events.
+            if (NowSec < horizon) Step(horizon - NowSec);
+            return new SimulationResult(_stopEvents.ToArray(),
+                new Dictionary<string, TrajectorySample[]>(), _holds.ToArray());
+        }
+
         _recordTrajectories = true;
         var tick = _opt.TickSec > 0 ? _opt.TickSec : 1;
         // Sample the starting instant as well.
         UpdateKinematics(NowSec);
         SampleTrajectories();
-        while (NowSec < _sc.EndSec - 1e-9)
+        while (NowSec < horizon - 1e-9)
         {
-            var dt = Math.Min(tick, _sc.EndSec - NowSec);
+            var dt = Math.Min(tick, horizon - NowSec);
             Step(dt);
             SampleTrajectories();
         }
@@ -145,9 +168,11 @@ public sealed class SimulationEngine
             && NowSec <= x.PhaseEnd);
         if (v is null) return false;
 
+        if (v.Phase != Phase.Holding) v.HoldStartSec = Math.Max(NowSec, v.PhaseEnd);
         v.PendingHold += holdSec;
         v.PhaseEnd += holdSec;
         v.Phase = Phase.Holding;
+        _plannedDeparture[(v.Trip.RouteId, v.Trip.DirectionId, stopId)] = v.PhaseEnd;
         _holds.Add(new HoldRecord(vehicleId, v.Trip.TripId, stopId, holdSec, NowSec));
         return true;
     }
@@ -193,7 +218,19 @@ public sealed class SimulationEngine
                 PhaseStart = t.StartSec,
                 PhaseEnd = t.StartSec,
                 HeadingDeg = shape.BearingAt(pattern.StopDistM[0]),
+                DepTimes = Enumerable.Repeat(double.NaN, pattern.StopCount).ToArray(),
             });
+        }
+
+        foreach (var g in _vehicles.GroupBy(v => (v.Trip.RouteId, v.Trip.DirectionId)))
+        {
+            Vehicle? prev = null;
+            foreach (var v in g)   // _vehicles is already ordered by start time, then trip id
+            {
+                v.Prev = prev;
+                if (prev is not null) prev.Next = v;
+                prev = v;
+            }
         }
 
         // Default headway per route/direction (for the first bus of the day at a stop).
@@ -250,21 +287,110 @@ public sealed class SimulationEngine
         }
     }
 
-    /// <summary>The vehicle leaves its first stop at the scheduled departure time.</summary>
+    /// <summary>
+    /// The vehicle leaves its first stop at the scheduled departure time, plus any injected
+    /// delay and any hold a policy asks for at the first stop (a terminal hold).
+    /// </summary>
     private void Dispatch(Vehicle v)
     {
         var t = v.Trip;
         v.VehicleId = _idPool.Acquire(t.RouteId);
         var stopId0 = v.Pattern.StopIds[0];
+        double scheduledDep = t.DepSec[0];
 
-        var h0 = Headway(t.RouteId, t.DirectionId, stopId0, t.DepSec[0]);
+        var h0 = Headway(t.RouteId, t.DirectionId, stopId0, scheduledDep);
         var boardings = Boardings(v, 0, h0);
         v.Load = boardings;
-        _stopEvents.Add(new StopEvent(v.VehicleId!, t.TripId, t.RouteId, t.DirectionId, 0, stopId0,
-            t.DepSec[0], t.DepSec[0], boardings, 0));
-        _lastDeparture[(t.RouteId, t.DirectionId, stopId0)] = t.DepSec[0];
 
-        BeginRun(v, 0, t.DepSec[0]);
+        _delays.TryGetValue((t.TripId, 0), out var extra);
+        var readySec = scheduledDep + extra;
+        var hold = DecideHold(v, 0, stopId0, scheduledDep, h0, readySec, delaySec: 0);
+        if (hold > 0) boardings += HoldBoardings(v, 0, hold);
+        v.Load = boardings;
+
+        var key = (t.RouteId, t.DirectionId, stopId0);
+        _plannedDeparture[key] = readySec + hold;
+
+        if (extra == 0 && hold == 0)
+        {
+            _stopEvents.Add(new StopEvent(v.VehicleId!, t.TripId, t.RouteId, t.DirectionId, 0, stopId0,
+                scheduledDep, scheduledDep, boardings, 0));
+            _lastDeparture[key] = scheduledDep;
+            v.DepTimes[0] = scheduledDep;
+            BeginRun(v, 0, scheduledDep);
+            return;
+        }
+
+        // Held (or late) at the first stop: leave through the normal departure path.
+        v.Idx = 0;
+        v.Phase = hold > 0 ? Phase.Holding : Phase.Dwelling;
+        v.PhaseStart = scheduledDep;
+        v.PhaseEnd = readySec + hold;
+        v.HoldStartSec = hold > 0 ? readySec : double.PositiveInfinity;
+        v.PendingArr = scheduledDep;
+        v.PendingBoardings = boardings;
+        v.PendingHold = hold;
+    }
+
+    /// <summary>
+    /// Asks the policy how long to hold a vehicle that is ready to leave a stop at
+    /// <paramref name="readySec"/>, with the engine's own exact headways: forward = time since
+    /// the previous vehicle left this stop, backward = gap to the follower seen at the previous
+    /// stop, scheduled = timetable gap to the previous trip. Records the hold. Returns 0 when
+    /// the stop is not a control stop.
+    /// </summary>
+    private double DecideHold(Vehicle v, int stopIndex, int stopId, double arrSec, double arrivalHeadway,
+        double readySec, double delaySec)
+    {
+        var t = v.Trip;
+        if (_controlStops is not null && !_controlStops.IsControlStop(t.RouteId, t.DirectionId, stopIndex, stopId))
+            return 0;
+
+        double? forward = null;
+        if (_plannedDeparture.TryGetValue((t.RouteId, t.DirectionId, stopId), out var leaderDep))
+            forward = Math.Max(0, readySec - leaderDep);
+
+        double? backward = null;
+        if (stopIndex >= 1 && v.Next is { } follower && follower.Trip.PatternId == t.PatternId
+            && !double.IsNaN(follower.DepTimes[stopIndex - 1]) && !double.IsNaN(v.DepTimes[stopIndex - 1]))
+            backward = follower.DepTimes[stopIndex - 1] - v.DepTimes[stopIndex - 1];
+
+        var hold = _policy.HoldSeconds(new HoldingContext(
+            v.VehicleId!, t.TripId, t.RouteId, t.DirectionId, stopIndex, stopId, arrSec, arrivalHeadway,
+            forward, backward, ScheduledHeadway(v, stopIndex, stopId), delaySec));
+        if (!(hold > 0)) return 0;
+
+        _holds.Add(new HoldRecord(v.VehicleId!, t.TripId, stopId, hold, readySec));
+        return hold;
+    }
+
+    /// <summary>Timetable headway to the previous trip of the route/direction at this stop; 0 for the first trip.</summary>
+    private double ScheduledHeadway(Vehicle v, int stopIndex, int stopId)
+    {
+        var prev = v.Prev;
+        if (prev is null) return 0;
+
+        double gap;
+        if (prev.Trip.PatternId == v.Trip.PatternId)
+            gap = v.Trip.DepSec[stopIndex] - prev.Trip.DepSec[stopIndex];
+        else
+        {
+            var j = Array.IndexOf(prev.Pattern.StopIds, stopId);
+            gap = j >= 0 ? v.Trip.DepSec[stopIndex] - prev.Trip.DepSec[j] : v.Trip.StartSec - prev.Trip.StartSec;
+        }
+        return gap > 0 ? gap : _defaultHeadway.GetValueOrDefault((v.Trip.RouteId, v.Trip.DirectionId), 0);
+    }
+
+    /// <summary>
+    /// Passengers who arrive while the vehicle is held (the hold period is not part of the
+    /// headway the boarding draw was based on) board during the hold; they add to the load and
+    /// the boardings count but not to the dwell, since they board while the vehicle waits.
+    /// </summary>
+    private int HoldBoardings(Vehicle v, int stopIndex, double holdSec)
+    {
+        var lambda = _opt.PaxPerMinPerStop * _opt.DemandMultiplier / 60.0;
+        var rng = SimRandom.For(_opt.Seed, v.Trip.TripId, stopIndex, "boardings-hold");
+        return rng.NextPoisson(Math.Max(0, lambda * holdSec));
     }
 
     /// <summary>Starts the run from stop <paramref name="fromIdx"/> at <paramref name="departSec"/>.</summary>
@@ -317,14 +443,11 @@ public sealed class SimulationEngine
         var dwell = _opt.DwellBaseSec + _opt.BoardSecPerPax * boardings;
         if (_delays.TryGetValue((t.TripId, arrIdx), out var extra)) dwell += extra;
 
-        var hold = 0.0;
-        if (_controlStops is null || _controlStops.IsControlStop(t.RouteId, t.DirectionId, arrIdx, stopId))
-        {
-            hold = _policy.HoldSeconds(new HoldingContext(
-                v.VehicleId!, t.TripId, t.RouteId, t.DirectionId, arrIdx, stopId, arrSec, h));
-            if (hold < 0) hold = 0;
-            if (hold > 0) _holds.Add(new HoldRecord(v.VehicleId!, t.TripId, stopId, hold, arrSec));
-        }
+        // Boarding ends at readySec; a control stop may then hold the vehicle (stage 4).
+        var readySec = arrSec + dwell;
+        var hold = DecideHold(v, arrIdx, stopId, arrSec, h, readySec, arrSec - t.ArrSec[arrIdx]);
+        if (hold > 0) boardings += HoldBoardings(v, arrIdx, hold);
+        _plannedDeparture[(t.RouteId, t.DirectionId, stopId)] = readySec + hold;
 
         // Passengers board; a fraction of the load alights.
         var alightRng = SimRandom.For(_opt.Seed, t.TripId, arrIdx, "alight");
@@ -334,7 +457,8 @@ public sealed class SimulationEngine
         v.Idx = arrIdx;
         v.Phase = hold > 0 ? Phase.Holding : Phase.Dwelling;
         v.PhaseStart = arrSec;
-        v.PhaseEnd = arrSec + dwell + hold;
+        v.PhaseEnd = readySec + hold;
+        v.HoldStartSec = hold > 0 ? readySec : double.PositiveInfinity;
         v.PendingArr = arrSec;
         v.PendingBoardings = boardings;
         v.PendingHold = hold;
@@ -350,6 +474,8 @@ public sealed class SimulationEngine
         _stopEvents.Add(new StopEvent(v.VehicleId!, t.TripId, t.RouteId, t.DirectionId, v.Idx, stopId,
             v.PendingArr, depSec, v.PendingBoardings, v.PendingHold));
         _lastDeparture[(t.RouteId, t.DirectionId, stopId)] = depSec;
+        v.DepTimes[v.Idx] = depSec;
+        v.HoldStartSec = double.PositiveInfinity;
 
         BeginRun(v, v.Idx, depSec);
     }
@@ -418,7 +544,7 @@ public sealed class SimulationEngine
             {
                 speed = 0;
                 nextStopIndex = v.Idx;
-                status = v.Phase == Phase.Holding ? "holding" : "dwelling";
+                status = v.Phase == Phase.Holding && now >= v.HoldStartSec - 1e-9 ? "holding" : "dwelling";
             }
 
             states.Add(new SimVehicleState(
