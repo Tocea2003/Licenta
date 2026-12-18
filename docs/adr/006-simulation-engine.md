@@ -17,7 +17,7 @@ simulatorul vechi) și, în plus, de un *ground truth* pe care etapa 3C (trip ma
 - Simulatorul vechi (mod „legacy", scrie direct în Firebase) trebuie să rămână neschimbat, ca
   deployment-ul de pe Render/Vercel să funcționeze mai departe.
 - Validatorul din `TursibIngestion` respinge pozițiile cu timestamp prea vechi sau din viitor
-  (`stale_timestamp` / `future_timestamp`, toleranță ±câteva minute). Deci o rulare
+  (`stale_timestamp` / `future_timestamp`, toleranță: până la 5 minute în trecut (`MaxAge`), 30 s în viitor (`MaxClockSkew`)). Deci o rulare
   accelerată sau din altă zi **nu poate** trece prin Kafka — ar fi respinsă.
 
 ## Decizie
