@@ -1,6 +1,8 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Tursib.Transit.Gtfs;
+using Tursib.Transit.Headways;
 using Tursib.Transit.Network;
 using TursibBackend.Services.Twin;
 
@@ -19,9 +21,11 @@ namespace TursibBackend.Controllers
         private readonly TransitNetworkProvider _networks;
         private readonly NetworkState _state;
         private readonly ServiceClock _clock;
+        private readonly TwinOptions _options;
 
-        public TwinController(TransitNetworkProvider networks, NetworkState state, ServiceClock clock)
+        public TwinController(TransitNetworkProvider networks, NetworkState state, ServiceClock clock, IOptions<TwinOptions> options)
         {
+            _options = options.Value;
             _networks = networks;
             _state = state;
             _clock = clock;
@@ -75,6 +79,25 @@ namespace TursibBackend.Controllers
                 etaSec = Math.Max(0, (int)Math.Round(p.PredictedArrivalSec) - nowSec)
             }).ToList();
             return Ok(result);
+        }
+
+        /// <summary>
+        /// GET /api/twin/routes/{routeId}/headways?directionId= — the current headway between each
+        /// pair of consecutive matched vehicles (observed vs scheduled, with a bunching severity),
+        /// plus mean headway, CV and the passengers' mean wait. Empty when the twin is off.
+        /// </summary>
+        [HttpGet("routes/{routeId:int}/headways")]
+        public ActionResult<RouteHeadwaysDto> GetHeadways(int routeId, [FromQuery] int? directionId)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var net = _state.Network;
+            if (net is null)
+                return Ok(RouteHeadwaysDto.Empty(routeId, directionId, now));
+
+            var samples = HeadwayEvaluator.Compute(_state.ForRoute(routeId, directionId), net, now, _options.HeadwayMaxAgeSec)
+                .Where(s => s.RouteId == routeId && (directionId is null || s.DirectionId == directionId))
+                .ToList();
+            return Ok(RouteHeadwaysDto.From(routeId, directionId, now, samples, _options.ToBunchingOptions()));
         }
 
         /// <summary>

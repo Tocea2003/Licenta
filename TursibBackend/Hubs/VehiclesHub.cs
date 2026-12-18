@@ -11,7 +11,8 @@ namespace TursibBackend.Hubs;
 /// The digital twin (stage 3D) adds a "twin" message: a client that calls
 /// <see cref="WatchRoute"/> joins the group of a route and receives the matched state of that
 /// route's vehicles (trip id, progress, delay, next stop) as it changes. The map messages above
-/// are unaffected — the twin uses its own per-route groups.
+/// are unaffected — the twin uses its own per-route groups. The same group also
+/// receives "bunching" messages when a bunching episode opens or closes (stage 4A).
 /// </para>
 /// </summary>
 public sealed class VehiclesHub : Hub
@@ -23,6 +24,12 @@ public sealed class VehiclesHub : Hub
 
     /// <summary>Twin state for a watched route (<see cref="Services.Twin.TwinVehicleDto"/> list).</summary>
     public const string TwinMessage = "twin";
+
+    /// <summary>
+    /// A bus-bunching episode that opened or closed on a watched route
+    /// (<see cref="Services.Twin.BunchingMessageDto"/>, stage 4A).
+    /// </summary>
+    public const string BunchingMessage = "bunching";
 
     /// <summary>SignalR group name for the twin state of one route.</summary>
     public static string RouteGroup(int routeId) => $"route-{routeId}";

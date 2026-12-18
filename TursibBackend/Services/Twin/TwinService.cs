@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Tursib.Contracts;
 using Tursib.Transit.Geometry;
 using Tursib.Transit.Gtfs;
+using Tursib.Transit.Headways;
 using Tursib.Transit.Matching;
 using Tursib.Transit.Network;
 using TursibBackend.Hubs;
@@ -31,6 +32,8 @@ public sealed class TwinService : BackgroundService
     private readonly TwinOptions _options;
     private readonly int _staleAfterSeconds;
     private readonly ILogger<TwinService> _logger;
+    private readonly BunchingRecorder _recorder;
+    private readonly BunchingDetector _bunching;
     private readonly TripMatcher _matcher = new(new MatcherOptions());
     private readonly Dictionary<string, Ring> _trajectories = new(StringComparer.Ordinal);
 
@@ -42,6 +45,7 @@ public sealed class TwinService : BackgroundService
         IHubContext<VehiclesHub> hub,
         IOptions<TwinOptions> options,
         IOptions<EventPipelineOptions> pipeline,
+        BunchingRecorder recorder,
         ILogger<TwinService> logger)
     {
         _queue = queue;
@@ -51,6 +55,8 @@ public sealed class TwinService : BackgroundService
         _hub = hub;
         _options = options.Value;
         _staleAfterSeconds = pipeline.Value.StaleAfterSeconds;
+        _recorder = recorder;
+        _bunching = new BunchingDetector(_options.ToBunchingOptions());
         _logger = logger;
     }
 
@@ -66,6 +72,7 @@ public sealed class TwinService : BackgroundService
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, _options.EvaluateEverySec)));
         var lastPrune = DateTimeOffset.UtcNow;
+        var lastBunching = DateTimeOffset.MinValue;
         _logger.LogInformation("Digital twin started (evaluate every {Sec}s, clock offset {Offset} min)",
             _options.EvaluateEverySec, _options.ClockOffsetMinutes);
 
@@ -83,6 +90,12 @@ public sealed class TwinService : BackgroundService
                 await BroadcastChangedAsync(stoppingToken);
 
                 var now = DateTimeOffset.UtcNow;
+                if (network is not null && (now - lastBunching).TotalSeconds >= _options.BunchingEvaluateEverySec - 0.5)
+                {
+                    lastBunching = now;
+                    await EvaluateBunchingAsync(network, now, stoppingToken);
+                }
+
                 if (now - lastPrune >= PruneEvery)
                 {
                     lastPrune = now;
@@ -154,6 +167,39 @@ public sealed class TwinService : BackgroundService
         {
             var payload = group.Select(TwinVehicleDto.From).ToList();
             await _hub.Clients.Group(VehiclesHub.RouteGroup(group.Key)).SendAsync(VehiclesHub.TwinMessage, payload, ct);
+        }
+    }
+
+    /// <summary>
+    /// Headways of every route/direction, then bunching episodes opened or closed by this evaluation:
+    /// each is persisted (a database error is logged, never thrown) and pushed to the route's SignalR
+    /// group as a "bunching" message.
+    /// </summary>
+    private async Task EvaluateBunchingAsync(TransitNetwork network, DateTimeOffset now, CancellationToken ct)
+    {
+        try
+        {
+            var unix = now.ToUnixTimeSeconds();
+            var samples = HeadwayEvaluator.Compute(_state.Snapshot(), network, unix, _options.HeadwayMaxAgeSec);
+            var episodes = _bunching.Evaluate(samples, unix);
+
+            foreach (var episode in episodes)
+            {
+                await _recorder.SaveAsync(episode, ct);
+                try
+                {
+                    await _hub.Clients.Group(VehiclesHub.RouteGroup(episode.RouteId))
+                        .SendAsync(VehiclesHub.BunchingMessage, episode.ToMessage(), ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Pushing bunching episode {Id} failed", episode.Id);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Bunching evaluation failed");
         }
     }
 
