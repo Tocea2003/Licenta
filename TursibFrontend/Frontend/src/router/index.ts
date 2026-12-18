@@ -11,6 +11,7 @@ const AdminStations = () => import('../views/AdminStations.vue')
 const AdminBuses = () => import('../views/AdminBuses.vue')
 const AdminUsers = () => import('../views/AdminUsers.vue')
 const AdminTickets = () => import('../views/AdminTickets.vue')
+const AdminDispatcher = () => import('../views/AdminDispatcher.vue')
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -110,6 +111,12 @@ const router = createRouter({
           path: 'tickets',
           name: 'admin-tickets',
           component: AdminTickets,
+        },
+        {
+          path: 'dispatcher',
+          name: 'admin-dispatcher',
+          component: AdminDispatcher,
+          meta: { requiresAuth: true, requiresAdmin: true },
         },
       ]
     },

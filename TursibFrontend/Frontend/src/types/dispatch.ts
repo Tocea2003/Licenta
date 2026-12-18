@@ -1,0 +1,120 @@
+/**
+ * Tipuri pentru consola dispecerului (stage 4D). Oglindesc DTO-urile backend-ului (camelCase):
+ * `TursibBackend/Services/Twin/TwinDtos.cs` (trajectories, vehicles) și contractul
+ * headways / bunching events din stage 4A.
+ */
+
+export type BunchingSeverity = 'none' | 'warning' | 'bunched'
+
+export interface CanonicalStop {
+  stopId: number
+  name: string
+  distanceAlongM: number
+}
+
+/** Un punct observat al unui vehicul: timp unix (secunde) și distanța pe shape (m). */
+export interface TrajectorySample {
+  unixTime: number
+  distanceAlongM: number
+}
+
+export interface VehicleTrajectory {
+  vehicleId: string
+  tripId: string | null
+  points: TrajectorySample[]
+}
+
+/** Un punct al cursei programate: secunde de la începutul zilei de serviciu (pot depăși 86 400). */
+export interface SchedulePoint {
+  serviceSec: number
+  distanceAlongM: number
+}
+
+export interface ScheduledTrip {
+  tripId: string
+  points: SchedulePoint[]
+}
+
+export interface RouteTrajectories {
+  routeId: number
+  directionId: number
+  /** yyyy-MM-dd, null când twin-ul nu are rețea încărcată */
+  serviceDate: string | null
+  shapeLengthM: number
+  stops: CanonicalStop[]
+  vehicles: VehicleTrajectory[]
+  scheduled: ScheduledTrip[]
+}
+
+export interface TwinVehicle {
+  vehicleId: string
+  tripId: string | null
+  routeId: number
+  directionId: number | null
+  lat: number
+  lon: number
+  distanceAlongM: number | null
+  progress: number | null
+  delaySec: number | null
+  nextStopId: number | null
+  status: string | null
+  timestamp: number
+}
+
+export interface HeadwaySample {
+  leaderVehicleId: string
+  followerVehicleId: string
+  leaderTripId: string | null
+  followerTripId: string | null
+  distanceHeadwayM: number
+  timeHeadwaySec: number | null
+  scheduledHeadwaySec: number
+  ratio: number | null
+  severity: BunchingSeverity
+}
+
+export interface HeadwayStats {
+  count: number
+  meanHeadwaySec: number | null
+  cv: number | null
+  meanWaitSec: number | null
+}
+
+export interface RouteHeadways {
+  routeId: number
+  directionId: number | null
+  asOf: string
+  samples: HeadwaySample[]
+  stats: HeadwayStats
+}
+
+export interface BunchingEvent {
+  id: number
+  routeId: number
+  directionId: number
+  leaderVehicleId: string
+  followerVehicleId: string
+  /** unix, secunde */
+  startedAt: number
+  endedAt: number | null
+  minRatio: number
+  minDistanceM: number
+  maxSeverity: 'warning' | 'bunched'
+}
+
+/** Linie din lista de trasee (selectorul de rută). */
+export interface RouteOption {
+  id: number
+  routeNumber: string
+  name: string
+  color?: string
+}
+
+/**
+ * Rezultatul unui apel opțional: `missing` = endpoint absent / 404 (twin oprit sau fără serviciu),
+ * `error` = eroare de rețea sau server. Nu aruncăm, ca polling-ul să nu moară la prima eroare.
+ */
+export type Resource<T> =
+  | { state: 'ok'; data: T }
+  | { state: 'missing' }
+  | { state: 'error'; message: string }

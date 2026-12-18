@@ -261,4 +261,4 @@ const adminTicketsService = {
   }
 }
 
-export { authService, adminRoutesService, adminStationsService, adminUsersService, adminBusesService, adminTicketsService }
+export { adminApi, authService, adminRoutesService, adminStationsService, adminUsersService, adminBusesService, adminTicketsService }
