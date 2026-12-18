@@ -28,6 +28,7 @@ namespace TursibBackend.Data
 
         // Poziții live eșantionate (din Kafka), pentru replay
         public DbSet<VehiclePositionRecord> VehiclePositionHistory { get; set; }
+        public DbSet<BunchingEvent> BunchingEvents { get; set; }
 
         // Aici configurăm relațiile (deși EF Core le-ar putea deduce singur,
         // e bine să fim expliciți pentru relația Many-to-Many)
@@ -90,6 +91,14 @@ namespace TursibBackend.Data
                 e.HasIndex(r => new { r.VehicleId, r.RecordedAt });
                 e.HasIndex(r => r.RecordedAt);
                 e.HasIndex(r => new { r.RouteId, r.RecordedAt });
+            });
+
+            modelBuilder.Entity<BunchingEvent>(e =>
+            {
+                e.ToTable("BunchingEvents");
+                e.HasKey(b => b.Id);
+                e.Property(b => b.Id).ValueGeneratedNever();
+                e.HasIndex(b => new { b.RouteId, b.StartedAt });
             });
 
             // ========== TABELE GTFS ==========

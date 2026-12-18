@@ -1,3 +1,5 @@
+using Tursib.Transit.Headways;
+
 namespace TursibBackend.Services.Twin;
 
 /// <summary>
@@ -26,4 +28,32 @@ public sealed class TwinOptions
 
     /// <summary>One trajectory sample is kept at most this often per vehicle, seconds.</summary>
     public int TrajectorySampleSeconds { get; set; } = 5;
+
+    /// <summary>How often headways are evaluated for bunching, seconds (at least <see cref="EvaluateEverySec"/>; rounded up to a tick).</summary>
+    public int BunchingEvaluateEverySec { get; set; } = 10;
+
+    /// <summary>A vehicle whose last position is older than this is left out of headway pairing, seconds.</summary>
+    public int HeadwayMaxAgeSec { get; set; } = 60;
+
+    /// <summary>Time headway / scheduled headway below this is a warning.</summary>
+    public double BunchingWarningRatio { get; set; } = 0.5;
+
+    /// <summary>Time headway / scheduled headway below this is bunched.</summary>
+    public double BunchingBunchedRatio { get; set; } = 0.25;
+
+    /// <summary>Two vehicles closer than this are bunched whatever the ratio, metres.</summary>
+    public double BunchingAbsoluteDistanceM { get; set; } = 150;
+
+    /// <summary>Consecutive bad evaluations before an episode opens.</summary>
+    public int BunchingOpenAfter { get; set; } = 2;
+
+    /// <summary>An open episode recovers only above this ratio.</summary>
+    public double BunchingCloseRatio { get; set; } = 0.6;
+
+    /// <summary>Consecutive recovered evaluations before an episode closes.</summary>
+    public int BunchingCloseAfter { get; set; } = 2;
+
+    public BunchingOptions ToBunchingOptions() => new(
+        BunchingWarningRatio, BunchingBunchedRatio, BunchingAbsoluteDistanceM,
+        Math.Max(1, BunchingOpenAfter), BunchingCloseRatio, Math.Max(1, BunchingCloseAfter));
 }

@@ -22,6 +22,48 @@ namespace TursibBackend.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("TursibBackend.Models.BunchingEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DirectionId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FollowerVehicleId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("LeaderVehicleId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("MaxSeverity")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<double>("MinDistanceM")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("MinRatio")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("RouteId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RouteId", "StartedAt");
+
+                    b.ToTable("BunchingEvents", (string)null);
+                });
+
             modelBuilder.Entity("TursibBackend.Models.Bus", b =>
                 {
                     b.Property<int>("Id")
