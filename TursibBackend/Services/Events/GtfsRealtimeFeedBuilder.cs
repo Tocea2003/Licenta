@@ -1,17 +1,23 @@
 using TransitRealtime;
+using Tursib.Transit.Matching;
 using ContractPosition = Tursib.Contracts.VehiclePosition;
 using RtVehiclePosition = TransitRealtime.VehiclePosition;
 
 namespace TursibBackend.Services.Events;
 
 /// <summary>
-/// Builds a GTFS-Realtime VehiclePositions feed (full dataset) from the live state.
-/// Known limitation: the simulator does not know the real GTFS trip, so the
-/// TripDescriptor carries route_id + direction_id only (trip matching is stage 3).
+/// Builds a GTFS-Realtime VehiclePositions feed (full dataset) from the live state. When the
+/// digital twin (stage 3D) has matched a vehicle to a GTFS trip, the TripDescriptor carries the
+/// real trip id, start date and ScheduleRelationship=SCHEDULED; an unmatched vehicle keeps the
+/// route_id + direction_id only (the pre-twin behaviour).
 /// </summary>
 public static class GtfsRealtimeFeedBuilder
 {
-    public static FeedMessage Build(IEnumerable<ContractPosition> positions, DateTimeOffset now)
+    public static FeedMessage Build(
+        IEnumerable<ContractPosition> positions,
+        DateTimeOffset now,
+        IReadOnlyDictionary<string, TripMatch>? matches = null,
+        string? startDate = null)
     {
         var feed = new FeedMessage
         {
@@ -24,16 +30,29 @@ public static class GtfsRealtimeFeedBuilder
         };
 
         foreach (var p in positions.OrderBy(p => p.VehicleId, StringComparer.Ordinal))
-            feed.Entity.Add(ToEntity(p));
+        {
+            TripMatch? match = null;
+            matches?.TryGetValue(p.VehicleId, out match);
+            feed.Entity.Add(ToEntity(p, match, startDate));
+        }
 
         return feed;
     }
 
-    public static FeedEntity ToEntity(ContractPosition p)
+    public static FeedEntity ToEntity(ContractPosition p, TripMatch? match = null, string? startDate = null)
     {
         var trip = new TripDescriptor { RouteId = p.RouteId.ToString() };
         if (p.DirectionId is int direction and >= 0)
             trip.DirectionId = (uint)direction;
+
+        if (match is not null)
+        {
+            trip.TripId = match.TripId;
+            trip.DirectionId = (uint)Math.Max(0, match.DirectionId);
+            trip.ScheduleRelationship = TripDescriptor.Types.ScheduleRelationship.Scheduled;
+            if (!string.IsNullOrEmpty(startDate))
+                trip.StartDate = startDate;
+        }
 
         var vehicle = new RtVehiclePosition
         {

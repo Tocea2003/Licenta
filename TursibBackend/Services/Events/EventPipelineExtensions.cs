@@ -1,12 +1,17 @@
 using System.Text.Json.Serialization;
+using TursibBackend.Services.Twin;
 
 namespace TursibBackend.Services.Events;
 
 public static class EventPipelineExtensions
 {
     /// <summary>
-    /// Registers the Kafka consumer, SignalR broadcaster and history writer.
-    /// Returns false (and registers nothing) when Kafka:BootstrapServers is empty.
+    /// Registers the Kafka consumer, SignalR broadcaster and history writer, and — unless the
+    /// twin is disabled — the digital-twin service (stage 3D: <see cref="TwinQueue"/> +
+    /// <see cref="TwinService"/>). Returns false (and registers nothing) when Kafka:BootstrapServers
+    /// is empty, so production on Render keeps running on Firebase.
+    /// <see cref="NetworkState"/> is registered separately in Program.cs (always), so the twin's
+    /// read endpoints return empty instead of failing when the pipeline is off.
     /// </summary>
     public static bool AddEventPipeline(this IServiceCollection services, IConfiguration configuration)
     {
@@ -24,6 +29,16 @@ public static class EventPipelineExtensions
         services.AddHostedService<VehiclePositionConsumer>();
         services.AddHostedService<LiveBroadcastService>();
         services.AddHostedService<HistoryWriter>();
+
+        // Digital twin (stage 3D): on when Kafka is on and Twin:Enabled (default true).
+        var twinSection = configuration.GetSection(TwinOptions.Section);
+        var twinOptions = twinSection.Get<TwinOptions>() ?? new TwinOptions();
+        if (twinOptions.Enabled)
+        {
+            services.Configure<TwinOptions>(twinSection);
+            services.AddSingleton<TwinQueue>();
+            services.AddHostedService<TwinService>();
+        }
         return true;
     }
 }

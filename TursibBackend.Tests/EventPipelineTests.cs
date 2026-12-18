@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using TransitRealtime;
+using Tursib.Transit.Matching;
 using TursibBackend.Hubs;
 using TursibBackend.Services.Events;
 using Xunit;
@@ -122,6 +123,24 @@ public class GtfsRealtimeFeedBuilderTests
     public void MapsStatusToStopStatus(string? status, RtVehiclePosition.Types.VehicleStopStatus expected)
     {
         Assert.Equal(expected, GtfsRealtimeFeedBuilder.ToEntity(Sample with { Status = status }).Vehicle.CurrentStatus);
+    }
+
+    [Fact]
+    public void MatchedVehicleCarriesTripId_UnmatchedKeepsRouteOnly()
+    {
+        var match = new TripMatch("route_12_bus_0", "T0800", 12, 1, "P1",
+            DistanceAlongM: 500, ShapeLengthM: 2000, NextStopIndex: 1, NextStopId: 3110,
+            DelaySec: 42, OffsetM: 5, MatchMethod.Declared, UnixTime: 1_800_000_000);
+
+        var matched = GtfsRealtimeFeedBuilder.ToEntity(Sample, match, "20261216").Vehicle.Trip;
+        Assert.Equal("T0800", matched.TripId);
+        Assert.Equal("20261216", matched.StartDate);
+        Assert.Equal(TripDescriptor.Types.ScheduleRelationship.Scheduled, matched.ScheduleRelationship);
+        Assert.Equal("12", matched.RouteId);
+
+        var unmatched = GtfsRealtimeFeedBuilder.ToEntity(Sample).Vehicle.Trip;
+        Assert.False(unmatched.HasTripId);
+        Assert.Equal("12", unmatched.RouteId);
     }
 
     [Fact]

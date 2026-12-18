@@ -1,0 +1,169 @@
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Options;
+using Tursib.Contracts;
+using Tursib.Transit.Geometry;
+using Tursib.Transit.Gtfs;
+using Tursib.Transit.Matching;
+using Tursib.Transit.Network;
+using TursibBackend.Hubs;
+using TursibBackend.Services.Events;
+
+namespace TursibBackend.Services.Twin;
+
+/// <summary>
+/// The digital twin, running inside the backend. The single reader of <see cref="TwinQueue"/>:
+/// it maps each live Kafka position to a scheduled GTFS trip with a shared <see cref="TripMatcher"/>,
+/// keeps the result in <see cref="NetworkState"/>, and every <see cref="TwinOptions.EvaluateEverySec"/>
+/// pushes the vehicles that changed to their route's SignalR group ("twin" message) and prunes stale
+/// vehicles. Registered only when the event pipeline (Kafka) and the twin are both enabled, so
+/// production (no Kafka) never runs it. Single-threaded, like the history writer, so the matcher
+/// (which is not thread-safe) is only ever touched here.
+/// </summary>
+public sealed class TwinService : BackgroundService
+{
+    private static readonly TimeSpan PruneEvery = TimeSpan.FromSeconds(30);
+
+    private readonly TwinQueue _queue;
+    private readonly NetworkState _state;
+    private readonly TransitNetworkProvider _networks;
+    private readonly ServiceClock _clock;
+    private readonly IHubContext<VehiclesHub> _hub;
+    private readonly TwinOptions _options;
+    private readonly int _staleAfterSeconds;
+    private readonly ILogger<TwinService> _logger;
+    private readonly TripMatcher _matcher = new(new MatcherOptions());
+    private readonly Dictionary<string, Ring> _trajectories = new(StringComparer.Ordinal);
+
+    public TwinService(
+        TwinQueue queue,
+        NetworkState state,
+        TransitNetworkProvider networks,
+        ServiceClock clock,
+        IHubContext<VehiclesHub> hub,
+        IOptions<TwinOptions> options,
+        IOptions<EventPipelineOptions> pipeline,
+        ILogger<TwinService> logger)
+    {
+        _queue = queue;
+        _state = state;
+        _networks = networks;
+        _clock = clock;
+        _hub = hub;
+        _options = options.Value;
+        _staleAfterSeconds = pipeline.Value.StaleAfterSeconds;
+        _logger = logger;
+    }
+
+    /// <summary>Per-vehicle trajectory sampler (owned by this single-threaded service).</summary>
+    private sealed class Ring
+    {
+        public readonly List<TrajectorySample> Samples = [];
+        public IReadOnlyList<TrajectorySample> Published = [];
+        public long LastSampleTs = long.MinValue;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, _options.EvaluateEverySec)));
+        var lastPrune = DateTimeOffset.UtcNow;
+        _logger.LogInformation("Digital twin started (evaluate every {Sec}s, clock offset {Offset} min)",
+            _options.EvaluateEverySec, _options.ClockOffsetMinutes);
+
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try
+            {
+                var network = await _networks.GetAsync(_clock.Today(), stoppingToken);
+                _state.SetNetwork(network);
+
+                // Drain everything queued since the last tick and match it against today's network.
+                while (_queue.Reader.TryRead(out var position))
+                    Process(position, network);
+
+                await BroadcastChangedAsync(stoppingToken);
+
+                var now = DateTimeOffset.UtcNow;
+                if (now - lastPrune >= PruneEvery)
+                {
+                    lastPrune = now;
+                    PruneStale(now, stoppingToken);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Twin evaluation failed");
+            }
+        }
+    }
+
+    private void Process(VehiclePosition position, TransitNetwork? network)
+    {
+        if (network is null)
+            return;
+
+        var (date, serviceSec) = _clock.At(position.Timestamp);
+        // A position whose own service day differs from the loaded one (e.g. around midnight)
+        // is matched against the day it actually belongs to, if that network is cached.
+        var net = date == network.ServiceDate ? network : _networks.GetAsync(date).GetAwaiter().GetResult();
+        if (net is null)
+            return;
+
+        var obs = new VehicleObservation(
+            position.VehicleId,
+            position.RouteId,
+            position.DirectionId,
+            position.TripId,
+            new GeoPoint(position.Latitude, position.Longitude),
+            position.Speed > 0 ? position.Heading : null,
+            position.Speed,
+            position.Timestamp);
+
+        var match = _matcher.Update(obs, net, serviceSec);
+
+        var trajectory = SampleTrajectory(position, match);
+        _state.Update(new VehicleTwin(position, match, trajectory));
+    }
+
+    private IReadOnlyList<TrajectorySample> SampleTrajectory(VehiclePosition position, TripMatch? match)
+    {
+        if (match is null)
+            return [];
+
+        if (!_trajectories.TryGetValue(position.VehicleId, out var ring))
+            _trajectories[position.VehicleId] = ring = new Ring();
+
+        if (position.Timestamp - ring.LastSampleTs >= Math.Max(1, _options.TrajectorySampleSeconds))
+        {
+            ring.Samples.Add(new TrajectorySample(position.Timestamp, match.DistanceAlongM));
+            ring.LastSampleTs = position.Timestamp;
+
+            var cutoff = position.Timestamp - _options.TrajectoryMinutes * 60L;
+            ring.Samples.RemoveAll(s => s.UnixTime < cutoff);
+            ring.Published = ring.Samples.ToArray();
+        }
+        return ring.Published;
+    }
+
+    private async Task BroadcastChangedAsync(CancellationToken ct)
+    {
+        var changed = _state.DrainChanged();
+        if (changed.Count == 0)
+            return;
+
+        foreach (var group in changed.GroupBy(t => t.RouteId))
+        {
+            var payload = group.Select(TwinVehicleDto.From).ToList();
+            await _hub.Clients.Group(VehiclesHub.RouteGroup(group.Key)).SendAsync(VehiclesHub.TwinMessage, payload, ct);
+        }
+    }
+
+    private void PruneStale(DateTimeOffset now, CancellationToken ct)
+    {
+        var removed = _state.Prune(now, TimeSpan.FromSeconds(_staleAfterSeconds));
+        foreach (var id in removed)
+        {
+            _matcher.Forget(id);
+            _trajectories.Remove(id);
+        }
+    }
+}

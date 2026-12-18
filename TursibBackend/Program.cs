@@ -50,6 +50,9 @@ builder.Services.AddScoped<PaymentSimulatorService>();
 // Live positions: the state always exists (GTFS-RT returns an empty feed without data);
 // the Kafka consumer, SignalR hub and history writer only run when Kafka__BootstrapServers is set.
 builder.Services.AddSingleton<LiveVehicleState>();
+// Digital twin state: also always registered, so /api/twin/* and /gtfs-rt/trip-updates return
+// empty (not 500) when the twin is off. The TwinService that fills it is added by the pipeline.
+builder.Services.AddSingleton<TursibBackend.Services.Twin.NetworkState>();
 var eventPipelineEnabled = builder.Services.AddEventPipeline(builder.Configuration);
 
 // Configure JWT Authentication
@@ -73,8 +76,12 @@ builder.Services.AddAuthorization();
 // Reference data cache (routes, stations, shapes, schedules): one token evicts it all after admin edits
 builder.Services.AddSingleton<ReferenceDataCache>();
 
-// Digital twin: the scheduled network per service day (Tursib.Transit), cached per date
-builder.Services.AddSingleton(_ => ServiceClock.Bucharest());
+// Digital twin: the scheduled network per service day (Tursib.Transit), cached per date.
+// The service clock honours Twin:ClockOffsetMinutes (same meaning as the simulator's
+// SIM_CLOCK_OFFSET_MIN) so a night demo can replay a daytime schedule.
+var twinClockOffsetMin = builder.Configuration.GetSection(TursibBackend.Services.Twin.TwinOptions.Section)
+    .GetValue<int>(nameof(TursibBackend.Services.Twin.TwinOptions.ClockOffsetMinutes));
+builder.Services.AddSingleton(_ => ServiceClock.Bucharest(TimeSpan.FromMinutes(twinClockOffsetMin)));
 builder.Services.AddSingleton<TransitNetworkProvider>();
 
 // --- Forwarded headers ---

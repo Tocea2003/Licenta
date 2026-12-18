@@ -25,6 +25,29 @@ Constatări (obținute inspectând paginile și bundle-ul JS, fără a folosi cr
   este **criptat AES** (CryptoJS). Nu are antet CORS. Este, așadar, un API privat al
   furnizorului, nu un feed deschis.
 
+### Detalii confirmate de coordonator (16 dec. 2026)
+Coordonatorul (Cantemir Mihu) a verificat independent aceeași sursă și a împărtășit detalii
+suplimentare, folosite aici ca referință (a construit și o aplicație de referință pe aceste
+date, `https://tursib.canti.site`, plus `https://tursib.live`):
+- Harta „live” de pe tursib.ro este un **iframe Thoreb** (InfoThorebWeb, React + Leaflet +
+  tile-uri OpenStreetMap).
+- Criptarea e **AES-256-CBC în format OpenSSL „Salted__”** (CryptoJS, `EVP_BytesToKey` cu MD5,
+  o iterație); parola e tot în bundle-ul public.
+- Endpoint-uri pe `:9090/api`: `get_all_vehicles` (poll la 1 s), `get_all_stops`,
+  `get_all_vehicles_ids`, `get_all_gislinks` (punctele stațiilor pe linie/variantă, ~36k
+  puncte / ~10 MB), `get_next_vehicle_arrival`, `get_vehicle_bearing` (întoarce `{}`). Separat,
+  pe `:8443`: TripPlanner (`/routes/route`) și SignServer (`/getDepartures/list`).
+- `get_all_vehicles` = obiect indexat pe `VehicleID`, cu **array pozițional**:
+  `[0]` timestamp, `[1]` linie, `[2]` distanță, `[3]` lat, `[4]` lon, `[5]` viteză,
+  `[6]` StopID, `[7]` variantă, `[8]` punctualitate. Câmpurile 9 (bearing) și 10 (nume stație)
+  apar în mapare, dar **nu sunt trimise** — deci **direcția de mers nu vine din API**, trebuie
+  dedusă din vectorul dintre poziții succesive (prag ~8 m, netezire, păstrată cât vehiculul stă
+  în stație).
+- De curățat în date: vehicule cu linia `0` (garaj) și intrări „moarte” cu timestamp mai vechi
+  de ~10 min (~15 în răspunsul brut).
+- Lipsesc exact câmpurile grele pentru GTFS-Realtime: **`trip_id`, delay-uri pe cursă și
+  bearing** — ar trebui derivate din linie + variantă + stația curentă, respectiv din deplasare.
+
 ## Decizie
 - Nu consumăm API-ul Thoreb cu credențialele înglobate în client: ar însemna ocolirea unui
   control de acces al unui terț. Folosirea lui legitimă ar necesita acordul Tursib/Thoreb.
@@ -45,4 +68,11 @@ Constatări (obținute inspectând paginile și bundle-ul JS, fără a folosi cr
   mai departe pe simulator.
 - Riscul etic/legal de a extrage date dintr-un API privat este evitat prin decizia de mai sus.
 - Dacă se dorește integrarea reală, adaptorul de polling → MQTT devine un increment separat și
-  trebuie precedat de acordul scris al Tursib/Thoreb.
+  trebuie precedat de acordul scris al Tursib/Thoreb. Poll moderat (2–5 s) și cache, ca în
+  aplicația de referință a coordonatorului (~3,5 s), nu 1 s per client.
+- **Potrivire directă cu arhitectura noastră:** câmpurile pe care sursa Thoreb nu le oferă
+  (`trip_id`, delay pe cursă, bearing) sunt exact ce produce deja pipeline-ul nostru —
+  `TripMatcher` (ADR-007) dă `trip_id` + întârzierea din poziție + orar, iar direcția se obține
+  din deplasare. Adică, dacă s-ar consuma feed-ul real, el ar intra ca `VehicleObservation` fără
+  `DeclaredTripId`, iar twin-ul l-ar îmbogăți la fel ca pe pozițiile simulate. Asta întărește
+  decizia de a ține sursa reală ca intrare opțională, nu ca feed care ne dictează arhitectura.

@@ -13,3 +13,4 @@ Deciziile de arhitectură ale proiectului TURSIB Digital Twin, în formatul lui 
 | [005](005-external-live-source-thoreb.md) | Sursa reală de poziții live (Thoreb CANDY) ca referință, nu ca feed principal | Acceptat |
 | [006](006-simulation-engine.md) | Motor de simulare determinist, în proces, cu numere aleatoare comune | Acceptat |
 | [007](007-trip-matching.md) | Trip matching — leagă pozițiile live de cursa planificată (scor + histereză) | Acceptat |
+| [008](008-digital-twin-service.md) | Digital twin în backend — coadă cu un singur cititor, grupuri SignalR per linie, GTFS-RT TripUpdates | Acceptat |
