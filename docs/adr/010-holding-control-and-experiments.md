@@ -70,6 +70,14 @@ cu `NoControlPolicy`. Constrângeri:
 - (+) Aceleași politici pot fi reutilizate de o consolă de dispecer (etapa 4D) dacă interfața rămâne `HoldSeconds(ctx)`.
 - (−) Rezultatele depind de un model de cerere presupus (Poisson constant, fără numărători reale) și de o
   rețea sintetică; sunt ordine de mărime și direcții, nu predicții pentru Sibiu.
+- (−) **Completare 2026-12-22, linii reale** (`docs/experiments/stage4-holding-real-lines.md`): pe orarul Tursib,
+  la cerere ×1,0, `threshold` scade așteptarea cu 18,6 ± 1,6 s pe linia 2 și 10,3 ± 1,5 s pe linia 1 la vârf
+  (+35 și +20 s pe cursă), dar numai cu 1,6 ± 0,9 s pe linia 5. `daganzo` cu slack de 60 s costă 2,5–6 minute
+  pe cursă și crește așteptarea pe liniile regulate; cu slack 0 scade așteptarea cel puțin la fel de mult, la
+  58–67 s pe cursă. La o cerere compatibilă cu duratele din orar (×0,15) bunching-ul aproape dispare, iar
+  holding-ul nu mai aduce un câștig practic. Concluzia depinde deci de calibrarea cererii. Intervalul programat
+  transmis politicilor este acum cel față de plecarea precedentă din aceeași stație, indiferent de tipar, iar
+  plecările dublate nu sunt reținute.
 - (−) Așteptarea măsurată e doar la stație; timpul în plus al pasagerilor deja îmbarcați nu e inclus.
 - (−) Motorul nu modelează depășirea sau capacitatea vehiculului; politica Daganzo are un tranzient de
   pornire (reținerea crește de la 0 la regimul stabil) care influențează puțin media pe o fereastră de 3 ore.

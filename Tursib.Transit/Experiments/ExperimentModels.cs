@@ -11,7 +11,8 @@ public sealed record PairedDifference(
     MeanCi ExcessWaitSec,
     MeanCi BunchingEpisodes,
     MeanCi MeanHoldSec,
-    MeanCi MeanTripTimeSec);
+    MeanCi MeanTripTimeSec,
+    MeanCi HeadwayDeviation);
 
 /// <summary>Results of one policy over all seeds: per-seed metrics, mean ± 95% CI of each, and the paired difference to the first policy.</summary>
 public sealed record PolicySummary(
@@ -23,5 +24,6 @@ public sealed record PolicySummary(
     MeanCi BunchingEpisodes,
     MeanCi MeanHoldSec,
     MeanCi MeanTripTimeSec,
+    MeanCi HeadwayDeviation,
     IReadOnlyList<ExperimentMetrics> PerSeed,
     PairedDifference? PairedVsFirst);

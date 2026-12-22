@@ -123,6 +123,36 @@ public class ExperimentRunnerTests(ITestOutputHelper output)
         Assert.Contains("no-control", csv[1]);
     }
 
+    [Fact]
+    public void IneffectivePerturbations_NamesTheOnesTheEngineWouldSkip()
+    {
+        var net = SyntheticNetwork.Line();
+        var inWindow = SyntheticNetwork.TripIdAt(8 * 3600);
+        SimulationScenario With(params Perturbation[] p) => Scenario() with { Perturbations = p };
+
+        Assert.Empty(ExperimentRunner.IneffectivePerturbations(net, Scenario()));
+        Assert.Empty(ExperimentRunner.IneffectivePerturbations(net,
+            With(new DelayInjection(inWindow, 0, 60), new CancelTrip(inWindow), new ExtraTrip(inWindow, 300))));
+
+        Assert.Equal(5, ExperimentRunner.IneffectivePerturbations(net, With(
+            new DelayInjection("nope", 3, 60),
+            new DelayInjection(SyntheticNetwork.TripIdAt(6 * 3600), 3, 60), // before the window
+            new DelayInjection(inWindow, 11, 60),                          // the terminus
+            new CancelTrip("nope"),
+            new ExtraTrip(inWindow, 4 * 3600))).Count);                    // shifted out of the window
+    }
+
+    [Fact]
+    public void Report_StatesTheTimetableTheRunIsMeasuredAgainst()
+    {
+        var summaries = ExperimentRunner.Run(SyntheticNetwork.Line(), Scenario(), Options, Policies(), seeds: 3);
+        var text = ExperimentReport.TimetableToMarkdown(summaries);
+
+        Assert.Contains("CV headway 0.000, așteptare medie 300.0 s, timp mediu de cursă 770.0 s", text);
+        Assert.Contains("| no-control |", text);
+        Assert.All(summaries, s => Assert.All(s.PerSeed, m => Assert.Equal(m.MeanWaitSec - 300, m.ExcessWaitSec, 1e-9)));
+    }
+
     // --- The effect ----------------------------------------------------------------
 
     [Fact]

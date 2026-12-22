@@ -47,8 +47,7 @@ public sealed class SimulationEngine
         // The hold (if any) starts when boarding ends; before that the vehicle is "dwelling".
         public double HoldStartSec = double.PositiveInfinity;
 
-        // Neighbours on the same route/direction, by scheduled start (for scheduled headway).
-        public Vehicle? Prev;
+        // The follower on the same route/direction, by scheduled start (for backward headways).
         public Vehicle? Next;
 
         // Actual departure time from each stop (NaN until it leaves), for backward headways.
@@ -72,6 +71,10 @@ public sealed class SimulationEngine
     // When the last vehicle to reach the stop will (or did) leave it; the "leader" a control sees.
     private readonly Dictionary<(int RouteId, int DirectionId, int StopId), double> _plannedDeparture = new();
     private readonly Dictionary<(int RouteId, int DirectionId), double> _defaultHeadway = new();
+    // Distinct scheduled departures at each stop, ascending, and the one of the last vehicle that
+    // reached it: the timetable a control sees. The dynamics do not use them.
+    private readonly Dictionary<(int RouteId, int DirectionId, int StopId), int[]> _stopTimetable = new();
+    private readonly Dictionary<(int RouteId, int DirectionId, int StopId), int> _leaderScheduledDep = new();
 
     private readonly List<StopEvent> _stopEvents = [];
     private readonly List<HoldRecord> _holds = [];
@@ -227,11 +230,16 @@ public sealed class SimulationEngine
             Vehicle? prev = null;
             foreach (var v in g)   // _vehicles is already ordered by start time, then trip id
             {
-                v.Prev = prev;
                 if (prev is not null) prev.Next = v;
                 prev = v;
             }
         }
+
+        foreach (var g in _vehicles
+                     .SelectMany(v => v.Pattern.StopIds.Take(v.Pattern.StopCount - 1)
+                         .Select((stopId, i) => (Key: (v.Trip.RouteId, v.Trip.DirectionId, stopId), Dep: v.Trip.DepSec[i])))
+                     .GroupBy(x => x.Key, x => x.Dep))
+            _stopTimetable[g.Key] = g.Distinct().Order().ToArray();
 
         // Default headway per route/direction (for the first bus of the day at a stop).
         foreach (var g in _vehicles.GroupBy(v => (v.Trip.RouteId, v.Trip.DirectionId)))
@@ -310,6 +318,7 @@ public sealed class SimulationEngine
 
         var key = (t.RouteId, t.DirectionId, stopId0);
         _plannedDeparture[key] = readySec + hold;
+        _leaderScheduledDep[key] = t.DepSec[0];
 
         if (extra == 0 && hold == 0)
         {
@@ -364,21 +373,18 @@ public sealed class SimulationEngine
         return hold;
     }
 
-    /// <summary>Timetable headway to the previous trip of the route/direction at this stop; 0 for the first trip.</summary>
+    /// <summary>
+    /// Timetable headway at this stop: the gap to the previous scheduled departure from it by any
+    /// pattern of the route/direction. 0 (no target, so no hold) for the first departure, and for
+    /// a trip whose vehicle ahead is scheduled at the same minute (a doubled departure).
+    /// </summary>
     private double ScheduledHeadway(Vehicle v, int stopIndex, int stopId)
     {
-        var prev = v.Prev;
-        if (prev is null) return 0;
-
-        double gap;
-        if (prev.Trip.PatternId == v.Trip.PatternId)
-            gap = v.Trip.DepSec[stopIndex] - prev.Trip.DepSec[stopIndex];
-        else
-        {
-            var j = Array.IndexOf(prev.Pattern.StopIds, stopId);
-            gap = j >= 0 ? v.Trip.DepSec[stopIndex] - prev.Trip.DepSec[j] : v.Trip.StartSec - prev.Trip.StartSec;
-        }
-        return gap > 0 ? gap : _defaultHeadway.GetValueOrDefault((v.Trip.RouteId, v.Trip.DirectionId), 0);
+        var key = (v.Trip.RouteId, v.Trip.DirectionId, stopId);
+        var dep = v.Trip.DepSec[stopIndex];
+        if (_leaderScheduledDep.TryGetValue(key, out var leaderDep) && leaderDep == dep) return 0;
+        var i = Array.BinarySearch(_stopTimetable[key], dep);
+        return i > 0 ? dep - _stopTimetable[key][i - 1] : 0;
     }
 
     /// <summary>
@@ -448,6 +454,7 @@ public sealed class SimulationEngine
         var hold = DecideHold(v, arrIdx, stopId, arrSec, h, readySec, arrSec - t.ArrSec[arrIdx]);
         if (hold > 0) boardings += HoldBoardings(v, arrIdx, hold);
         _plannedDeparture[(t.RouteId, t.DirectionId, stopId)] = readySec + hold;
+        _leaderScheduledDep[(t.RouteId, t.DirectionId, stopId)] = t.DepSec[arrIdx];
 
         // Passengers board; a fraction of the load alights.
         var alightRng = SimRandom.For(_opt.Seed, t.TripId, arrIdx, "alight");

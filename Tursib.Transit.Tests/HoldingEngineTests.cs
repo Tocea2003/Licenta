@@ -141,6 +141,36 @@ public class HoldingEngineTests
     }
 
     [Fact]
+    public void TheScheduledHeadway_IsTheGapToThePreviousTripThatServesTheStop()
+    {
+        // The short trip skips stop 1 and starts at stop 2 between two long ones.
+        var net = MetricsCalculatorTests.TwoPatterns(("L1", false, 600), ("S1", true, 1000), ("L2", false, 1800));
+        var spy = new Spy();
+        new SimulationEngine(net, Window(0, 3600), new SimulationOptions(Seed: 3), spy).RunToEnd();
+
+        double Scheduled(string trip, int stopId) =>
+            spy.Seen.Single(c => c.TripId == trip && c.StopId == stopId).ScheduledHeadwaySec;
+
+        Assert.Equal(1200, Scheduled("L2", 1), 1e-9); // behind L1: S1 never calls at stop 1
+        Assert.Equal(340, Scheduled("S1", 2), 1e-9);  // 1000 - 660
+        Assert.Equal(860, Scheduled("L2", 2), 1e-9);  // 1860 - 1000
+    }
+
+    [Fact]
+    public void ADoubledDeparture_HasNoScheduledHeadwayToRestore_SoItIsNotHeld()
+    {
+        var net = MetricsCalculatorTests.TwoPatterns(("A", false, 0), ("B", false, 600), ("B-double", false, 600), ("C", false, 1200));
+
+        foreach (var policy in new IHoldingPolicy[] { new ThresholdHoldingPolicy(), new DaganzoHoldingPolicy() })
+        {
+            // Without a hold at the first stop, whichever of the pair is behind is left alone at every stop.
+            var result = new SimulationEngine(net, Window(0, 3600), new SimulationOptions(Seed: 3), policy).RunToEnd();
+            foreach (var stop in result.StopEvents.Where(e => e.TripId.StartsWith('B') && e.StopIndex < 4).GroupBy(e => e.StopId))
+                Assert.Equal(0, stop.OrderBy(e => e.ArrSec).ThenBy(e => e.TripId, StringComparer.Ordinal).Last().HoldSec);
+        }
+    }
+
+    [Fact]
     public void TheBackwardHeadway_IsTheFollowersGapAtThePreviousStop_WhenTheFollowerIsClose()
     {
         // 100 s apart, and the leader loses 300 s at stop 1: the follower is soon right behind it.
