@@ -44,6 +44,17 @@
           <path v-for="(d, i) in v.highlights" :key="`b${i}`" class="marey-bunched" :d="d" fill="none">
             <title>{{ v.vehicleId }} · {{ t('dispatchBunched') }}</title>
           </path>
+          <circle
+            v-for="(dot, i) in v.dots"
+            :key="`c${i}`"
+            class="marey-dot"
+            :class="`marey-dot-${dot.kind}`"
+            :cx="dot.x"
+            :cy="dot.y"
+            :r="dot.kind === 'single' ? 6 : 4.5"
+          >
+            <title>{{ v.vehicleId }}</title>
+          </circle>
         </g>
 
         <line v-if="model.nowX !== null" class="marey-now" :x1="model.nowX" :x2="model.nowX" :y1="model.plot.top" :y2="model.plot.bottom" />
@@ -55,6 +66,7 @@
     <ul class="marey-legend" aria-hidden="true">
       <li><span class="swatch swatch-scheduled"></span>{{ t('dispatchLegendScheduled') }}</li>
       <li><span class="swatch swatch-actual"></span>{{ t('dispatchLegendActual') }}</li>
+      <li><span class="swatch swatch-dot"></span>{{ t('dispatchLegendCurrent') }}</li>
       <li><span class="swatch swatch-bunched"></span>{{ t('dispatchLegendBunched') }}</li>
     </ul>
   </div>
@@ -63,7 +75,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useLanguage } from '@/composables/useLanguage'
-import { buildMareyModel } from '@/utils/marey'
+import { buildMareyModel, DEFAULT_WINDOW_MIN } from '@/utils/marey'
 import type { BunchingEvent, HeadwaySample, RouteTrajectories } from '@/types/dispatch'
 
 const props = withDefaults(
@@ -73,10 +85,12 @@ const props = withDefaults(
     events?: BunchingEvent[]
     /** secunde unix „acum”; implicit ceasul local, injectabil pentru teste */
     nowUnix?: number
+    /** fereastra de timp vizibilă (minute), centrată pe „acum” */
+    windowMin?: number
     clockOffsetMin?: number
     width?: number
   }>(),
-  { samples: () => [], events: () => [], nowUnix: undefined, clockOffsetMin: 0, width: undefined },
+  { samples: () => [], events: () => [], nowUnix: undefined, windowMin: DEFAULT_WINDOW_MIN, clockOffsetMin: 0, width: undefined },
 )
 
 const { t } = useLanguage()
@@ -102,6 +116,7 @@ const model = computed(() =>
   buildMareyModel(props.data, {
     width: props.width ?? measured.value,
     nowUnix: props.nowUnix ?? Math.floor(Date.now() / 1000),
+    windowMin: props.windowMin,
     clockOffsetMin: props.clockOffsetMin,
     samples: props.samples,
     events: props.events,
@@ -163,6 +178,18 @@ const shorten = (s: string) => (s.length > 22 ? `${s.slice(0, 21)}…` : s)
   stroke-linejoin: round;
   stroke-linecap: round;
 }
+.marey-dot {
+  stroke: var(--bg-elevated);
+  stroke-width: 2;
+}
+.marey-dot-current {
+  fill: var(--accent-primary);
+}
+.marey-dot-single {
+  fill: var(--accent-primary);
+  stroke: var(--text-primary);
+  stroke-width: 2;
+}
 .marey-now {
   stroke: var(--live);
   stroke-width: 1;
@@ -195,6 +222,14 @@ const shorten = (s: string) => (s.length > 22 ? `${s.slice(0, 21)}…` : s)
 }
 .swatch-actual {
   border-top-color: var(--accent-primary);
+}
+.swatch-dot {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg-elevated);
+  border-radius: 50%;
+  background: var(--accent-primary);
+  box-shadow: 0 0 0 1px var(--border-color);
 }
 .swatch-bunched {
   border-top: 4px solid var(--live);

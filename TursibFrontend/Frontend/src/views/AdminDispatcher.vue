@@ -60,8 +60,27 @@
       <p v-if="noVehicles" class="notice" role="status">{{ t('dispatchNoVehicles') }}</p>
 
       <section class="card" :aria-label="t('dispatchMarey')">
-        <h3 class="card-title">{{ t('dispatchMarey') }}</h3>
-        <MareyChart :data="trajectories" :samples="headways?.samples ?? []" :events="events" :clock-offset-min="clockOffsetMin" />
+        <div class="card-head">
+          <h3 class="card-title">{{ t('dispatchMarey') }}</h3>
+          <div class="window-ctl">
+            <span class="field-label" id="win-label">{{ t('dispatchWindow') }}</span>
+            <div class="segmented" role="group" aria-labelledby="win-label">
+              <button
+                v-for="w in WINDOW_OPTIONS_MIN"
+                :key="w"
+                type="button"
+                class="seg-btn seg-btn-sm"
+                :class="{ active: windowMin === w }"
+                :aria-pressed="windowMin === w"
+                :data-window="w"
+                @click="windowMin = w"
+              >
+                {{ w }} min
+              </button>
+            </div>
+          </div>
+        </div>
+        <MareyChart :data="trajectories" :samples="headways?.samples ?? []" :events="events" :window-min="windowMin" :clock-offset-min="clockOffsetMin" />
       </section>
 
       <div class="grid">
@@ -91,6 +110,7 @@ import { useLanguage } from '@/composables/useLanguage'
 import { usePolling } from '@/composables/usePolling'
 import { dispatchService } from '@/services/dispatchService'
 import { formatUnixTime } from '@/utils/dispatchFormat'
+import { DEFAULT_WINDOW_MIN, WINDOW_OPTIONS_MIN } from '@/utils/marey'
 import type { BunchingEvent, Resource, RouteHeadways, RouteOption, RouteTrajectories } from '@/types/dispatch'
 
 const { t } = useLanguage()
@@ -101,6 +121,7 @@ const routesError = ref(false)
 const routesLoaded = ref(false)
 const routeId = ref<number | null>(null)
 const directionId = ref(0)
+const windowMin = ref<number>(DEFAULT_WINDOW_MIN)
 
 const trajRes = ref<Resource<RouteTrajectories> | null>(null)
 const headwaysRes = ref<Resource<RouteHeadways> | null>(null)
@@ -387,6 +408,25 @@ onMounted(async () => {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
+}
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.card-head .card-title {
+  margin: 0;
+}
+.window-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.seg-btn-sm {
+  padding: 0 12px;
 }
 .card-title {
   margin: 0 0 12px;

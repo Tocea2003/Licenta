@@ -237,23 +237,40 @@ export function thinLabels<T extends { y: number }>(items: T[], minGapPx: number
   })
 }
 
+/** Fereastra de timp vizibilă (minute), centrată pe „acum”; implicit now−45 … now+45. */
+export const DEFAULT_WINDOW_MIN = 90
+export const WINDOW_OPTIONS_MIN = [30, 60, 90, 120] as const
+
 export interface MareyOptions {
   width: number
   height?: number
-  /** secunde unix „acum”, pentru linia curentă și fereastra implicită */
+  /** secunde unix „acum”, pentru linia curentă și fereastra vizibilă */
   nowUnix: number
+  /** lățimea ferestrei de timp în minute, centrată pe „acum” (implicit `DEFAULT_WINDOW_MIN`) */
+  windowMin?: number
   /** deplasare de ceas (minute) pentru demo-uri cu `Twin:ClockOffsetMinutes` */
   clockOffsetMin?: number
   samples?: HeadwaySample[]
   events?: BunchingEvent[]
-  /** fereastra implicită când nu există puncte observate */
+  /** suprascrie fereastra calculată din `windowMin` (secunde de serviciu) */
   fallbackWindowSec?: [number, number]
+}
+
+/**
+ * Marcaj desenat peste traiectorie: `current` = ultima poziție observată (punct pe polilinie),
+ * `single` = punct izolat (un vehicul cu un singur punct sau un punct rămas singur după o pauză).
+ */
+export interface MareyDot {
+  x: number
+  y: number
+  kind: 'current' | 'single'
 }
 
 export interface MareyVehicle {
   vehicleId: string
   tripId: string | null
   paths: string[]
+  dots: MareyDot[]
   /** segmentele evidențiate (ambră) ale vehiculului */
   highlights: string[]
   bunched: boolean
@@ -282,8 +299,10 @@ export function chartHeight(stopCount: number): number {
   return Math.min(720, Math.max(360, stopCount * 20 + MARGIN.top + MARGIN.bottom))
 }
 
+const round1 = (n: number) => Math.round(n * 10) / 10
+
 export function buildMareyModel(data: RouteTrajectories | null, opts: MareyOptions): MareyModel {
-  const stops: CanonicalStop[] = data?.stops ?? []
+  const stops: CanonicalStop[] = (data?.stops ?? []).filter((s) => Number.isFinite(s.distanceAlongM))
   const height = opts.height ?? chartHeight(stops.length)
   const plot = {
     left: MARGIN.left,
@@ -315,37 +334,27 @@ export function buildMareyModel(data: RouteTrajectories | null, opts: MareyOptio
   const base = dayStart - offsetSec
   const nowSec = unixToServiceSec(opts.nowUnix, base)
 
-  const actual = data.vehicles.map((v) => ({
+  const actual = (data.vehicles ?? []).map((v) => ({
     v,
-    points: trajectoryToPoints(v.points, base),
+    points: trajectoryToPoints(v.points ?? [], base),
   }))
-  const allActual = actual.flatMap((a) => a.points)
-  const hasActual = allActual.length > 0
+  const hasActual = actual.some((a) => a.points.length > 0)
 
-  let lo: number
-  let hi: number
-  if (hasActual) {
-    lo = Math.min(...allActual.map((p) => p.t))
-    hi = Math.max(...allActual.map((p) => p.t), nowSec)
-    const pad = Math.max(300, (hi - lo) * 0.05)
-    lo -= pad
-    hi += pad
-  } else if (opts.fallbackWindowSec) {
-    ;[lo, hi] = opts.fallbackWindowSec
-  } else {
-    lo = nowSec - 30 * 60
-    hi = nowSec + 90 * 60
-  }
+  // fereastra vizibilă e centrată pe „acum”: câteva minute de traiectorie reală rămân lizibile
+  const windowSec = Math.max(60, (Number.isFinite(opts.windowMin) ? (opts.windowMin as number) : DEFAULT_WINDOW_MIN) * 60)
+  const [lo, hi] = opts.fallbackWindowSec ?? [nowSec - windowSec / 2, nowSec + windowSec / 2]
   const xDomain: [number, number] = [lo, hi]
 
-  const maxD = Math.max(data.shapeLengthM, ...stops.map((s) => s.distanceAlongM), 1)
+  const maxD = Math.max(...[data.shapeLengthM, ...stops.map((s) => s.distanceAlongM)].filter(Number.isFinite), 1)
   const x = linearScale(xDomain, [plot.left, plot.right])
   const y = linearScale([0, maxD], [plot.top, plot.bottom])
 
-  const scheduled = data.scheduled
+  const scheduled = (data.scheduled ?? [])
     .map((trip) => ({
       tripId: trip.tripId,
-      points: trip.points.map((p) => ({ t: p.serviceSec, d: p.distanceAlongM })),
+      points: (trip.points ?? [])
+        .filter((p) => Number.isFinite(p.serviceSec) && Number.isFinite(p.distanceAlongM))
+        .map((p) => ({ t: p.serviceSec, d: p.distanceAlongM })),
     }))
     .filter((trip) => {
       if (trip.points.length < 2) return false
@@ -355,21 +364,42 @@ export function buildMareyModel(data: RouteTrajectories | null, opts: MareyOptio
     })
     .map((trip) => ({ tripId: trip.tripId, path: toPath(trip.points, x, y) }))
 
+  // evidențierea se limitează la fereastra vizibilă: un episod în afara ei nu marchează vehiculul ca aglomerat
   const intervals = bunchedIntervals(opts.samples ?? [], opts.events ?? [], base, nowSec)
-  const vehicles: MareyVehicle[] = actual
-    .filter((a) => a.points.length > 0)
-    .map(({ v, points }) => {
-      const segs = splitOnGaps(points)
-      const hl = highlightedSegments(v.vehicleId, points, intervals)
-      return {
-        vehicleId: v.vehicleId,
-        tripId: v.tripId,
-        // un punct izolat se desenează ca o liniuță de 1 s, ca să fie vizibil
-        paths: segs.map((s) => toPath(s.length === 1 && s[0] ? [s[0], { t: s[0].t + 1, d: s[0].d }] : s, x, y)),
-        highlights: hl.map((s) => toPath(s, x, y)),
-        bunched: hl.length > 0,
+    .map((iv) => ({ ...iv, fromSec: Math.max(iv.fromSec, lo), toSec: Math.min(iv.toSec, hi) }))
+    .filter((iv) => iv.toSec >= iv.fromSec)
+  const vehicles: MareyVehicle[] = []
+  for (const { v, points } of actual) {
+    const lastObserved = points[points.length - 1]
+    if (!lastObserved) continue
+    const paths: string[] = []
+    const dots: MareyDot[] = []
+    for (const seg of splitOnGaps(points)) {
+      const clipped = clipPoints(seg, lo, hi)
+      const only = clipped[0]
+      if (seg.length === 1) {
+        // punct izolat: se desenează ca marcaj, nu ca liniuță
+        if (only) dots.push({ x: round1(x(only.t)), y: round1(y(only.d)), kind: 'single' })
+      } else if (clipped.length >= 2) {
+        paths.push(toPath(clipped, x, y))
       }
+    }
+    // poziția curentă: ultimul punct real, doar dacă e în fereastră și nu e deja un punct izolat
+    const lastIsolated = dots.some((d) => d.x === round1(x(lastObserved.t)) && d.y === round1(y(lastObserved.d)))
+    if (lastObserved.t >= lo && lastObserved.t <= hi && !lastIsolated) {
+      dots.push({ x: round1(x(lastObserved.t)), y: round1(y(lastObserved.d)), kind: 'current' })
+    }
+    if (paths.length === 0 && dots.length === 0) continue // tot ce a observat e în afara ferestrei
+    const hl = highlightedSegments(v.vehicleId, points, intervals)
+    vehicles.push({
+      vehicleId: v.vehicleId,
+      tripId: v.tripId,
+      paths,
+      dots,
+      highlights: hl.map((s) => toPath(s, x, y)),
+      bunched: hl.length > 0,
     })
+  }
 
   const yGrid = thinLabels(
     stops.map((s) => ({ y: y(s.distanceAlongM), label: s.name, stopId: s.stopId })),
