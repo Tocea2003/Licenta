@@ -19,11 +19,9 @@ if (isDevelopment) {
     self.clients.claim()
   })
   
-  self.addEventListener('fetch', (event) => {
-    // Don't cache in development
-    event.respondWith(fetch(event.request))
-  })
-  
+  // No fetch handler: requests go straight to the network. Forwarding them from here can fail
+  // for the API, which runs on another local port.
+
   // But still handle notifications
   self.addEventListener('push', (event) => {
     console.log('[SW] Push notification received (dev)')
