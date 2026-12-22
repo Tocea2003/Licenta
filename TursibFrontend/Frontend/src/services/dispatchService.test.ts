@@ -46,8 +46,8 @@ describe('dispatchService', () => {
 
   it('maps a missing endedAt (null fields omitted by the backend) to null', () => {
     const events = normalizeEvents([
-      { id: 2, routeId: 1, directionId: 0, leaderVehicleId: 'A', followerVehicleId: 'B', startedAt: 10, minRatio: 0.1, minDistanceM: 5, maxSeverity: 'bunched' },
-      { id: 1, routeId: 1, directionId: 0, leaderVehicleId: 'A', followerVehicleId: 'B', startedAt: 1, endedAt: 5, minRatio: 0.1, minDistanceM: 5, maxSeverity: 'warning' },
+      { id: 'e2', routeId: 1, directionId: 0, leaderVehicleId: 'A', followerVehicleId: 'B', startedAt: 10, minRatio: 0.1, minDistanceM: 5, maxSeverity: 'bunched' },
+      { id: 'e1', routeId: 1, directionId: 0, leaderVehicleId: 'A', followerVehicleId: 'B', startedAt: 1, endedAt: 5, minRatio: 0.1, minDistanceM: 5, maxSeverity: 'warning' },
     ])
     expect(events.map((e) => e.endedAt)).toEqual([null, 5])
   })

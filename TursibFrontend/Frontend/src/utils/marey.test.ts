@@ -167,7 +167,7 @@ describe('bunchedIntervals / highlightedSegments', () => {
     severity,
   })
   const ev = (over: Partial<BunchingEvent>): BunchingEvent => ({
-    id: 1,
+    id: 'e1',
     routeId: 1,
     directionId: 0,
     leaderVehicleId: 'A',
@@ -423,7 +423,7 @@ describe('buildMareyModel visible window', () => {
     ])
     const outside: BunchingEvent[] = [
       {
-        id: 1,
+        id: 'e1',
         routeId: 1,
         directionId: 0,
         leaderVehicleId: 'L',

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { defineComponent } from 'vue'
+import { defineComponent, nextTick, ref, type MaybeRefOrGetter } from 'vue'
 import { mount } from '@vue/test-utils'
 import { usePolling } from '@/composables/usePolling'
 
@@ -15,12 +15,12 @@ describe('usePolling', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  const mountWith = (task: () => Promise<void>) => {
+  const mountWith = (task: () => Promise<void>, intervalMs: MaybeRefOrGetter<number> = 5000) => {
     let api!: ReturnType<typeof usePolling>
     const wrapper = mount(
       defineComponent({
         setup() {
-          api = usePolling(task, 5000)
+          api = usePolling(task, intervalMs)
           return () => null
         },
       }),
@@ -46,6 +46,24 @@ describe('usePolling', () => {
     await vi.advanceTimersByTimeAsync(20_000)
     expect(task).toHaveBeenCalledTimes(1)
     setHidden(false)
+    expect(task).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('restarts the timer when a reactive interval changes', async () => {
+    const task = vi.fn().mockResolvedValue(undefined)
+    const interval = ref(5000)
+    const { wrapper } = mountWith(task, interval)
+    interval.value = 15_000
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(task).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(task).toHaveBeenCalledTimes(2)
+    setHidden(true)
+    interval.value = 5000 // tab ascuns: schimbarea nu repornește timerul
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(20_000)
     expect(task).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
