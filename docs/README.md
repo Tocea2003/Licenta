@@ -2,11 +2,9 @@
 
 Index al documentației de inginerie de sistem a proiectului de master „Advanced System Engineering”
 (platformă event-driven, digital twin al rețelei Tursib, control al bus bunching-ului). Documentele sunt în
-română; termenii tehnici uzuali rămân în engleză. Ultima actualizare: 2026-12-18.
+română; termenii tehnici uzuali rămân în engleză. Ultima actualizare: 2026-12-22.
 
-Starea descrisă: ramura `stage3d-twin-backend`. Etapele 4A și 4B sunt implementate pe branch-uri soră
-(`stage4a-headways-bunching`, `stage4b-holding-experiments`), încă nemerge-uite; documentele de mai jos le
-marchează **(pe branch)**.
+Starea descrisă: `main`, cu etapele 2, 3, 4A, 4B, 4D și 5 integrate. Bucla de control live (4C) nu e implementată.
 
 ## Ordine de citire recomandată
 
@@ -47,23 +45,28 @@ Indexul complet și formatul sunt în [adr/README.md](adr/README.md).
 | [006](adr/006-simulation-engine.md) | Motor de simulare determinist, în proces, cu numere aleatoare comune |
 | [007](adr/007-trip-matching.md) | Trip matching: scor + histereză |
 | [008](adr/008-digital-twin-service.md) | Serviciul de digital twin în backend |
-| 009 **(pe branch `stage4a-headways-bunching`)** | Headway-uri și detecția bus bunching — `docs/adr/009-headways-and-bunching.md` |
-| 010 **(pe branch `stage4b-holding-experiments`)** | Politici de holding și experimente offline — `docs/adr/010-holding-control-and-experiments.md` |
-
-ADR-009 și ADR-010 nu sunt linkate ca fișiere pentru că există doar pe branch-urile lor până la merge.
+| [009](adr/009-headways-and-bunching.md) | Headway-uri și detecția bus bunching |
+| [010](adr/010-holding-control-and-experiments.md) | Politici de holding și experimente offline |
+| [011](adr/011-observability.md) | Observabilitate: metrici Prometheus și endpoint-uri de sănătate |
+| [012](adr/012-load-and-resilience-testing.md) | Teste de încărcare și de toleranță la defecte |
 
 ## Plan și rezultate
 
 | Document | Conținut |
 |---|---|
 | [roadmap.md](roadmap.md) | Planul pe săptămâni până la predare (15 ianuarie 2027), ordinea de tăiere, riscuri |
-| `docs/experiments/stage4-holding.md` și `stage4-holding-A.csv` **(pe branch `stage4b-holding-experiments`)** | Rezultatele experimentelor de holding (30 de replicări, IC 95%, diferențe pereche) și seriile brute; apar în `docs/` după merge |
+| [experiments/stage4-holding.md](experiments/stage4-holding.md) | Experimentele de holding pe linia sintetică (30 de replicări, IC 95%, diferențe pereche) |
+| [experiments/stage4-holding-real-lines.md](experiments/stage4-holding-real-lines.md) | Aceleași experimente pe orarul real al liniilor 1, 2 și 5, cu dependența de cererea presupusă |
+| [experiments/stage5-load-and-resilience.md](experiments/stage5-load-and-resilience.md) | Durata unui ciclu al twin-ului până la 5 000 de vehicule și testele de defecte |
+| [experiments/stage5-live-run.md](experiments/stage5-live-run.md) | Rularea cap-coadă pe brokeri reali: latență, debit, comportament la repornire |
 
 ## Ce lipsește încă (planificat)
 
-- Consola dispecerului (graficul Marey, tabelul de headway-uri, lista de bunching; etapa 4D).
-- Observabilitate, teste de încărcare și de toleranță la defecte, securizarea MQTT (etapa 5).
-- Măsurarea latenței cap-coadă (REQ-N-01), singura țintă centrală încă nemăsurată.
+- Securizarea MQTT (REQ-N-11) și bucla de control live prin MQTT (etapa 4C, opțională).
+- Rularea de scenarii din consola dispecerului; experimentele se pornesc din linia de comandă.
+- Trasarea distribuită (tracing); există doar metrici și jurnale.
+- O măsurare a latenței cap-coadă cu rezoluție sub o secundă și teste de cădere a brokerilor.
+- Calibrarea cererii de pasageri, de care depinde concluzia experimentelor de holding.
 
 ## Convenții
 
