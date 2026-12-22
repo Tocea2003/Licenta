@@ -5,7 +5,7 @@ import source from '@/components/dispatch/BunchingEventsList.vue?raw'
 import type { BunchingEvent } from '@/types/dispatch'
 
 const open: BunchingEvent = {
-  id: 1,
+  id: 'e1',
   routeId: 12,
   directionId: 0,
   leaderVehicleId: 'bus-A',
@@ -16,7 +16,7 @@ const open: BunchingEvent = {
   minDistanceM: 87.6,
   maxSeverity: 'bunched',
 }
-const closed: BunchingEvent = { ...open, id: 2, endedAt: open.startedAt + 212, maxSeverity: 'warning' }
+const closed: BunchingEvent = { ...open, id: 'e2', endedAt: open.startedAt + 212, maxSeverity: 'warning' }
 
 describe('BunchingEventsList episode card', () => {
   it('renders all four metrics as separate label/value pairs', () => {
