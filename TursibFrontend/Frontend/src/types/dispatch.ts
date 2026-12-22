@@ -89,7 +89,8 @@ export interface RouteHeadways {
 }
 
 export interface BunchingEvent {
-  id: number
+  /** Guid */
+  id: string
   routeId: number
   directionId: number
   leaderVehicleId: string

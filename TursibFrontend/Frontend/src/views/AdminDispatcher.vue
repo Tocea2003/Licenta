@@ -6,7 +6,13 @@
         <p class="subtitle">{{ t('dispatchSubtitle') }}</p>
       </div>
       <div class="header-status">
-        <span v-if="twinReady" class="live-badge">{{ t('dispatchLive') }}</span>
+        <span class="conn-status" role="status">
+          <template v-if="twinReady">
+            <span v-if="twinStatus === 'live'" class="live-badge">{{ t('dispatchLive') }}</span>
+            <span v-else-if="twinStatus === 'reconnecting'" class="poll-badge">{{ t('dispatchReconnecting') }}</span>
+            <span v-else class="poll-badge">{{ t('dispatchPolling', undefined, { n: POLL_MS / 1000 }) }}</span>
+          </template>
+        </span>
         <span v-if="lastUpdated" class="updated">{{ t('dispatchUpdated') }} {{ formatUnixTime(lastUpdated) }}</span>
         <button type="button" class="icon-btn" :aria-label="t('dispatchRefresh')" :disabled="loading" @click="refresh()">
           <RefreshCw :size="18" aria-hidden="true" :class="{ spin: loading }" />
@@ -92,7 +98,7 @@
         <section class="card">
           <h3 class="card-title">{{ t('dispatchEvents') }}</h3>
           <p v-if="eventsMissing" class="muted">{{ t('dispatchEventsMissing') }}</p>
-          <BunchingEventsList v-else :events="events" />
+          <BunchingEventsList v-else :events="events" :now-unix="lastUpdated ?? undefined" />
         </section>
       </div>
     </template>
@@ -100,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowRight, RefreshCw, ServerOff } from 'lucide-vue-next'
 import MareyChart from '@/components/dispatch/MareyChart.vue'
@@ -108,10 +114,16 @@ import HeadwayTable from '@/components/dispatch/HeadwayTable.vue'
 import BunchingEventsList from '@/components/dispatch/BunchingEventsList.vue'
 import { useLanguage } from '@/composables/useLanguage'
 import { usePolling } from '@/composables/usePolling'
+import { useRouteTwin } from '@/composables/useRouteTwin'
 import { dispatchService } from '@/services/dispatchService'
 import { formatUnixTime } from '@/utils/dispatchFormat'
+import { addEpisode, addVehicles, mergeEpisodes, mergeTrajectories, type LiveMap } from '@/utils/dispatchLive'
 import { DEFAULT_WINDOW_MIN, WINDOW_OPTIONS_MIN } from '@/utils/marey'
-import type { BunchingEvent, Resource, RouteHeadways, RouteOption, RouteTrajectories } from '@/types/dispatch'
+import type { BunchingEvent, Resource, RouteHeadways, RouteOption, RouteTrajectories, TwinVehicle } from '@/types/dispatch'
+
+/** REST la 5 s; cât timp hub-ul trimite mesaje, REST doar reconfirmă starea completă. */
+const POLL_MS = 5_000
+const POLL_LIVE_MS = 15_000
 
 const { t } = useLanguage()
 const route = useRoute()
@@ -129,18 +141,29 @@ const eventsRes = ref<Resource<BunchingEvent[]> | null>(null)
 const loading = ref(false)
 const lastUpdated = ref<number | null>(null)
 
+/** numărul ultimei cereri REST pornite, respectiv al celei care a dat starea afișată */
+let fetchSeq = 0
+const baseSeq = ref(0)
+/** mesajele SignalR ale rutei selectate, suprapuse peste starea din REST */
+const liveVehicles = shallowRef<LiveMap<TwinVehicle>>(new Map())
+const liveEpisodes = shallowRef<LiveMap<BunchingEvent>>(new Map())
+/** hub-ul se încearcă abia după ce REST a arătat că twin-ul rulează (în producție nu rulează) */
+const twinSeen = ref(false)
+
 const clockOffsetMin = computed(() => {
   const n = Number(route.query.clockOffsetMin)
   return Number.isFinite(n) ? n : 0
 })
 
 const selectedRoute = computed(() => routes.value.find((r) => r.id === routeId.value) ?? null)
-const trajectories = computed(() => (trajRes.value?.state === 'ok' ? trajRes.value.data : null))
+const trajectories = computed(() =>
+  trajRes.value?.state === 'ok' ? mergeTrajectories(trajRes.value.data, liveVehicles.value, baseSeq.value) : null,
+)
 const headways = computed(() => (headwaysRes.value?.state === 'ok' ? headwaysRes.value.data : null))
 const events = computed(() => {
   if (eventsRes.value?.state !== 'ok') return []
-  // doar episoadele rutei/direcției selectate; backend-ul le dă deja cele mai noi primele
-  return eventsRes.value.data.filter((e) => e.directionId === directionId.value)
+  // doar episoadele direcției selectate, cele mai noi primele
+  return mergeEpisodes(eventsRes.value.data, liveEpisodes.value, baseSeq.value).filter((e) => e.directionId === directionId.value)
 })
 const headwaysMissing = computed(() => headwaysRes.value?.state !== 'ok')
 const eventsMissing = computed(() => eventsRes.value?.state !== 'ok')
@@ -169,7 +192,7 @@ const terminals = computed(() => {
 const sortRoutes = (list: RouteOption[]) =>
   [...list].sort((a, b) => String(a.routeNumber).localeCompare(String(b.routeNumber), 'ro', { numeric: true }))
 
-let fetchSeq = 0
+const nowSec = () => Math.floor(Date.now() / 1000)
 
 const load = async () => {
   const id = routeId.value
@@ -184,17 +207,43 @@ const load = async () => {
       dispatchService.getBunchingEvents(id),
     ])
     // răspuns depășit (s-a schimbat ruta/direcția între timp)
-    if (seq !== fetchSeq) return
+    if (seq !== fetchSeq || id !== routeId.value || dir !== directionId.value) return
+    baseSeq.value = seq
     trajRes.value = traj
     headwaysRes.value = hw
     eventsRes.value = ev
-    lastUpdated.value = Math.floor(Date.now() / 1000)
+    lastUpdated.value = nowSec()
+    if (!twinOffline.value) twinSeen.value = true
   } finally {
     if (seq === fetchSeq) loading.value = false
   }
 }
 
-const { refresh } = usePolling(load, 5000)
+const { status: twinStatus } = useRouteTwin({
+  routeId,
+  enabled: twinSeen,
+  onVehicles: (vehicles) => {
+    liveVehicles.value = addVehicles(liveVehicles.value, vehicles, fetchSeq)
+    lastUpdated.value = nowSec()
+  },
+  onEpisode: (episode) => {
+    liveEpisodes.value = addEpisode(liveEpisodes.value, episode, fetchSeq)
+    lastUpdated.value = nowSec()
+  },
+  // ce s-a schimbat înainte de abonare (sau cât a lipsit conexiunea) nu se retrimite
+  onWatching: () => void refresh(),
+})
+
+const { refresh } = usePolling(load, () => (twinStatus.value === 'live' ? POLL_LIVE_MS : POLL_MS))
+
+watch(
+  routeId,
+  () => {
+    liveVehicles.value = new Map()
+    liveEpisodes.value = new Map()
+  },
+  { flush: 'sync' },
+)
 
 watch([routeId, directionId], () => {
   trajRes.value = null
@@ -250,6 +299,19 @@ onMounted(async () => {
   align-items: center;
   gap: 10px;
 }
+.conn-status {
+  display: inline-flex;
+}
+/* fără ambră: culoarea live e rezervată conexiunii în timp real */
+.poll-badge {
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
 .updated {
   font-size: var(--text-xs);
   color: var(--text-secondary);
@@ -304,6 +366,8 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 .field-label {
   font-size: var(--text-xs);
@@ -311,14 +375,15 @@ onMounted(async () => {
   color: var(--text-secondary);
 }
 .select-wrap {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .select {
   min-height: 44px;
-  min-width: 240px;
-  max-width: 100%;
+  flex: 1 1 240px;
+  min-width: 0;
   padding: 0 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);

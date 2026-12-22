@@ -43,7 +43,8 @@ public sealed record RouteHeadwaysDto(
         var stats = times.Count == 0
             ? new HeadwayStatsDto(samples.Count, null, null, null)
             : new HeadwayStatsDto(samples.Count, Math.Round(times.Average(), 1),
-                Math.Round(HeadwayStats.Cv(times), 3), Math.Round(HeadwayStats.MeanWaitSec(times), 1));
+                times.Count < 2 ? null : Math.Round(HeadwayStats.Cv(times), 3), // one headway says nothing about regularity
+                Math.Round(HeadwayStats.MeanWaitSec(times), 1));
         return new RouteHeadwaysDto(routeId, directionId, asOf, dtos, stats);
     }
 }

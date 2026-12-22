@@ -1,10 +1,11 @@
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 
 /**
  * Polling care se oprește cât timp tab-ul e ascuns și reia cu un refresh imediat la revenire.
  * Un apel în curs nu se suprapune cu următorul; timerele se curăță la demontare.
+ * `intervalMs` poate fi reactiv: la schimbare, timerul repornește cu noul interval.
  */
-export function usePolling(task: () => Promise<void>, intervalMs = 5000) {
+export function usePolling(task: () => Promise<void>, intervalMs: MaybeRefOrGetter<number> = 5000) {
   const running = ref(false)
   let timer: ReturnType<typeof setInterval> | null = null
   let inflight = false
@@ -37,7 +38,7 @@ export function usePolling(task: () => Promise<void>, intervalMs = 5000) {
 
   const startTimer = () => {
     if (timer !== null) return
-    timer = setInterval(() => void tick(), intervalMs)
+    timer = setInterval(() => void tick(), toValue(intervalMs))
   }
 
   const onVisibility = () => {
@@ -66,6 +67,15 @@ export function usePolling(task: () => Promise<void>, intervalMs = 5000) {
 
   /** Refresh manual (ex. la schimbarea rutei); respectă gardul anti-suprapunere. */
   const refresh = () => tick(true)
+
+  watch(
+    () => toValue(intervalMs),
+    () => {
+      if (timer === null) return // oprit sau tab ascuns: noul interval se aplică la repornire
+      stopTimer()
+      startTimer()
+    },
+  )
 
   onMounted(start)
   onBeforeUnmount(stop)
