@@ -61,4 +61,49 @@ describe('MareyChart', () => {
     expect(w.findAll('path')).toHaveLength(0)
     expect(w.find('svg').attributes('role')).toBe('img')
   })
+
+  it('draws a current-position dot per vehicle and keeps scheduled lines dashed-class only', () => {
+    const w = mount(MareyChart, { props: { data, nowUnix: now, width: 900 } })
+    expect(w.findAll('circle.marey-dot-current')).toHaveLength(3)
+    expect(w.findAll('circle.marey-dot-single')).toHaveLength(0)
+    expect(w.findAll('path.marey-scheduled')).toHaveLength(2)
+    expect(w.findAll('path.marey-scheduled').every((p) => !p.classes().includes('marey-actual'))).toBe(true)
+  })
+
+  it('shows a vehicle with a single point as a visible marker', () => {
+    const solo: RouteTrajectories = { ...data, vehicles: [{ vehicleId: 'S', tripId: null, points: [{ unixTime: now - 30, distanceAlongM: 500 }] }] }
+    const w = mount(MareyChart, { props: { data: solo, nowUnix: now, width: 900 } })
+    expect(w.findAll('path.marey-actual')).toHaveLength(0)
+    const dots = w.findAll('circle.marey-dot-single')
+    expect(dots).toHaveLength(1)
+    expect(Number(dots[0]?.attributes('r'))).toBeGreaterThanOrEqual(5)
+  })
+
+  it('applies the window prop to the time axis', () => {
+    const wide = mount(MareyChart, { props: { data, nowUnix: now, width: 900, windowMin: 120 } })
+    const narrow = mount(MareyChart, { props: { data, nowUnix: now, width: 900, windowMin: 30 } })
+    expect(narrow.findAll('text.marey-tick-label').length).toBeGreaterThan(0)
+    // 30 min => ticks every 5 min, 120 min => every 15 min
+    const labels = (c: typeof wide) => c.findAll('text.marey-tick-label').map((t) => t.text())
+    const minuteStep = (l: string[]) => {
+      const mins = l.map((x) => Number(x.slice(3, 5)))
+      return Math.min(...mins.slice(1).map((m, i) => (m - (mins[i] ?? 0) + 60) % 60))
+    }
+    expect(minuteStep(labels(narrow))).toBe(5)
+    expect(minuteStep(labels(wide))).toBe(15)
+  })
+
+  it('does not throw nor emit NaN for vehicles with empty or missing points', () => {
+    const bad: RouteTrajectories = {
+      ...data,
+      vehicles: [
+        { vehicleId: 'E', tripId: null, points: [] },
+        { vehicleId: 'M', tripId: null, points: undefined as unknown as [] },
+        ...data.vehicles,
+      ],
+    }
+    const w = mount(MareyChart, { props: { data: bad, nowUnix: now, width: 900 } })
+    expect(w.findAll('g.marey-vehicle')).toHaveLength(3)
+    expect(w.find('svg').html()).not.toMatch(/NaN|Infinity|undefined/)
+  })
 })

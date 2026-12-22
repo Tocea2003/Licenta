@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildMareyModel,
+  DEFAULT_WINDOW_MIN,
   bunchedIntervals,
   clipPoints,
   distanceAt,
@@ -282,5 +283,187 @@ describe('buildMareyModel', () => {
     const shifted = buildMareyModel(data, { width: 800, nowUnix, clockOffsetMin: 60 })
     const plain = buildMareyModel(data, { width: 800, nowUnix })
     expect(shifted.xDomain[0]).toBe(plain.xDomain[0] + 3600)
+  })
+})
+
+describe('buildMareyModel visible window', () => {
+  const nowUnix = DAY_START + 8 * 3600 + 30 * 60
+  const nowSec = 8 * 3600 + 30 * 60
+  const at = (secFromDayStart: number) => DAY_START + secFromDayStart
+  const base: RouteTrajectories = {
+    routeId: 1,
+    directionId: 0,
+    serviceDate: DAY,
+    shapeLengthM: 2000,
+    stops: [
+      { stopId: 1, name: 'A', distanceAlongM: 0 },
+      { stopId: 2, name: 'B', distanceAlongM: 2000 },
+    ],
+    scheduled: [],
+    vehicles: [],
+  }
+  const withVehicles = (vehicles: RouteTrajectories['vehicles']): RouteTrajectories => ({ ...base, vehicles })
+
+  it('defaults to now-45 .. now+45 minutes and honours windowMin', () => {
+    const m = buildMareyModel(base, { width: 800, nowUnix })
+    expect(DEFAULT_WINDOW_MIN).toBe(90)
+    expect(m.xDomain).toEqual([nowSec - 45 * 60, nowSec + 45 * 60])
+    const w30 = buildMareyModel(base, { width: 800, nowUnix, windowMin: 30 })
+    expect(w30.xDomain).toEqual([nowSec - 15 * 60, nowSec + 15 * 60])
+    const w120 = buildMareyModel(base, { width: 800, nowUnix, windowMin: 120 })
+    expect(w120.xDomain[1] - w120.xDomain[0]).toBe(7200)
+    expect(w120.nowX).toBeCloseTo((w120.plot.left + w120.plot.right) / 2, 5)
+  })
+
+  it('clips a polyline at the window edge and drops vehicles entirely outside it', () => {
+    const m = buildMareyModel(
+      withVehicles([
+        {
+          vehicleId: 'in',
+          tripId: null,
+          // window 30 starts at now-15 min; the first sample is before it, gaps stay <= 90 s
+          points: [
+            { unixTime: at(nowSec - 16 * 60), distanceAlongM: 0 },
+            { unixTime: at(nowSec - 16 * 60 + 90), distanceAlongM: 600 },
+            { unixTime: at(nowSec - 16 * 60 + 180), distanceAlongM: 1000 },
+          ],
+        },
+        { vehicleId: 'old', tripId: null, points: [{ unixTime: at(nowSec - 3600), distanceAlongM: 0 }, { unixTime: at(nowSec - 3000), distanceAlongM: 500 }] },
+      ]),
+      { width: 800, nowUnix, windowMin: 30 },
+    )
+    expect(m.vehicles.map((v) => v.vehicleId)).toEqual(['in'])
+    const xs = (m.vehicles[0]?.paths[0] ?? '').match(/[ML](-?\d+(\.\d+)?) /g)!.map((t) => Number(t.slice(1)))
+    expect(Math.min(...xs)).toBeCloseTo(m.plot.left, 0)
+    expect(m.hasActual).toBe(true)
+  })
+
+  it('draws a vehicle with a single point as a visible marker, not an invisible line', () => {
+    const m = buildMareyModel(
+      withVehicles([{ vehicleId: 'solo', tripId: null, points: [{ unixTime: at(nowSec - 120), distanceAlongM: 800 }] }]),
+      { width: 800, nowUnix },
+    )
+    const v = m.vehicles[0]!
+    expect(v.paths).toEqual([])
+    expect(v.dots).toHaveLength(1)
+    expect(v.dots[0]?.kind).toBe('single')
+    expect(v.dots[0]?.x).toBeCloseTo(m.x(nowSec - 120), 0)
+    expect(v.dots[0]?.y).toBeCloseTo(m.y(800), 0)
+  })
+
+  it('marks the latest position of a polyline as the current dot', () => {
+    const m = buildMareyModel(
+      withVehicles([
+        {
+          vehicleId: 'v',
+          tripId: null,
+          points: [
+            { unixTime: at(nowSec - 120), distanceAlongM: 100 },
+            { unixTime: at(nowSec - 60), distanceAlongM: 200 },
+            { unixTime: at(nowSec), distanceAlongM: 300 },
+          ],
+        },
+      ]),
+      { width: 800, nowUnix },
+    )
+    const v = m.vehicles[0]!
+    expect(v.paths).toHaveLength(1)
+    expect(v.dots).toHaveLength(1)
+    expect(v.dots[0]?.kind).toBe('current')
+    expect(v.dots[0]?.x).toBeCloseTo(m.x(nowSec), 0)
+    expect(v.dots[0]?.y).toBeCloseTo(m.y(300), 0)
+  })
+
+  it('does not draw a current dot when the last observation is outside the window', () => {
+    const m = buildMareyModel(
+      withVehicles([
+        {
+          vehicleId: 'v',
+          tripId: null,
+          points: [
+            { unixTime: at(nowSec + 30 * 60), distanceAlongM: 100 },
+            { unixTime: at(nowSec + 40 * 60), distanceAlongM: 200 },
+          ],
+        },
+      ]),
+      { width: 800, nowUnix, windowMin: 30 },
+    )
+    expect(m.vehicles).toHaveLength(0)
+  })
+
+  it('draws a dot for an isolated point after a gap and a separate current dot', () => {
+    const m = buildMareyModel(
+      withVehicles([
+        {
+          vehicleId: 'v',
+          tripId: null,
+          points: [
+            { unixTime: at(nowSec - 600), distanceAlongM: 100 },
+            { unixTime: at(nowSec - 590), distanceAlongM: 120 },
+            { unixTime: at(nowSec - 100), distanceAlongM: 900 }, // singur după pauză
+          ],
+        },
+      ]),
+      { width: 800, nowUnix },
+    )
+    const v = m.vehicles[0]!
+    expect(v.paths).toHaveLength(1)
+    expect(v.dots.map((d) => d.kind)).toEqual(['single'])
+  })
+
+  it('limits amber highlights to the window and does not mark a vehicle bunched outside it', () => {
+    const pts = (from: number) => [
+      { unixTime: at(from), distanceAlongM: 100 },
+      { unixTime: at(from + 60), distanceAlongM: 200 },
+      { unixTime: at(from + 120), distanceAlongM: 300 },
+    ]
+    const data = withVehicles([
+      { vehicleId: 'L', tripId: null, points: pts(nowSec - 180) },
+      { vehicleId: 'F', tripId: null, points: pts(nowSec - 180) },
+    ])
+    const outside: BunchingEvent[] = [
+      {
+        id: 1,
+        routeId: 1,
+        directionId: 0,
+        leaderVehicleId: 'L',
+        followerVehicleId: 'F',
+        startedAt: at(nowSec - 3 * 3600),
+        endedAt: at(nowSec - 2 * 3600),
+        minRatio: 0.1,
+        minDistanceM: 50,
+        maxSeverity: 'bunched',
+      },
+    ]
+    const m = buildMareyModel(data, { width: 800, nowUnix, events: outside })
+    expect(m.vehicles.every((v) => !v.bunched && v.highlights.length === 0)).toBe(true)
+
+    // episod care începe înaintea ferestrei și continuă în ea: evidențierea nu depășește marginea stângă
+    const straddling: BunchingEvent[] = [{ ...outside[0]!, startedAt: at(nowSec - 3 * 3600), endedAt: null }]
+    const m2 = buildMareyModel(data, { width: 800, nowUnix, events: straddling, windowMin: 30 })
+    expect(m2.vehicles.every((v) => v.bunched)).toBe(true)
+    for (const v of m2.vehicles) {
+      for (const h of v.highlights) {
+        const xs = h.match(/[ML](-?\d+(\.\d+)?) /g)!.map((t) => Number(t.slice(1)))
+        expect(Math.min(...xs)).toBeGreaterThanOrEqual(m2.plot.left - 0.1)
+        expect(Math.max(...xs)).toBeLessThanOrEqual(m2.plot.right + 0.1)
+      }
+    }
+  })
+
+  it('survives vehicles with empty or missing points (no NaN anywhere)', () => {
+    const data = withVehicles([
+      { vehicleId: 'empty', tripId: null, points: [] },
+      { vehicleId: 'missing', tripId: null, points: undefined as unknown as [] },
+      { vehicleId: 'bad', tripId: null, points: [{ unixTime: Number.NaN, distanceAlongM: 5 }] },
+      { vehicleId: 'ok', tripId: null, points: [{ unixTime: at(nowSec - 30), distanceAlongM: 10 }, { unixTime: at(nowSec), distanceAlongM: 20 }] },
+    ])
+    const m = buildMareyModel(data, { width: 800, nowUnix })
+    expect(m.vehicles.map((v) => v.vehicleId)).toEqual(['ok'])
+    expect(JSON.stringify(m)).not.toMatch(/NaN|Infinity/)
+    const onlyEmpty = buildMareyModel(withVehicles([{ vehicleId: 'e', tripId: null, points: [] }]), { width: 800, nowUnix })
+    expect(onlyEmpty.vehicles).toEqual([])
+    expect(onlyEmpty.hasActual).toBe(false)
+    expect(onlyEmpty.nowX).not.toBeNull()
   })
 })

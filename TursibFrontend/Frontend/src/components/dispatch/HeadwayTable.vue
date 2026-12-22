@@ -1,19 +1,34 @@
 <template>
   <section class="hw" :aria-label="t('dispatchHeadways')">
-    <dl class="hw-stats">
-      <div class="stat">
-        <dt>{{ t('dispatchMeanHeadway') }}</dt>
-        <dd>{{ fmtMin(stats?.meanHeadwaySec) }}</dd>
-      </div>
-      <div class="stat">
-        <dt>{{ t('dispatchCv') }}</dt>
-        <dd>{{ stats?.cv == null ? '—' : stats.cv.toFixed(2) }}</dd>
-      </div>
-      <div class="stat">
-        <dt>{{ t('dispatchMeanWait') }}</dt>
-        <dd>{{ fmtMin(stats?.meanWaitSec) }}</dd>
-      </div>
-    </dl>
+    <template v-if="samples.length > 0">
+      <dl v-if="timeBased" class="hw-stats" data-stats="time">
+        <div class="stat">
+          <dt>{{ t('dispatchMeanHeadway') }}</dt>
+          <dd>{{ fmtMin(stats?.meanHeadwaySec) }}</dd>
+        </div>
+        <div class="stat">
+          <dt>{{ t('dispatchCv') }}</dt>
+          <dd>{{ stats?.cv == null ? '—' : stats.cv.toFixed(2) }}</dd>
+        </div>
+        <div class="stat">
+          <dt>{{ t('dispatchMeanWait') }}</dt>
+          <dd>{{ fmtMin(stats?.meanWaitSec) }}</dd>
+        </div>
+      </dl>
+      <template v-else>
+        <dl v-if="distance" class="hw-stats" data-stats="distance">
+          <div class="stat">
+            <dt>{{ t('dispatchMeanHeadway') }} · {{ t('dispatchByDistance') }}</dt>
+            <dd>{{ Math.round(distance.meanM) }} m</dd>
+          </div>
+          <div v-if="distance.cv !== null" class="stat">
+            <dt>{{ t('dispatchCv') }} · {{ t('dispatchByDistance') }}</dt>
+            <dd>{{ distance.cv.toFixed(2) }}</dd>
+          </div>
+        </dl>
+        <p class="hw-hint" data-testid="hw-hint">{{ t('dispatchHeadwayPending') }}</p>
+      </template>
+    </template>
 
     <p v-if="samples.length === 0" class="hw-empty">{{ t('dispatchNoHeadways') }}</p>
     <div v-else class="hw-scroll">
@@ -46,11 +61,18 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useLanguage } from '@/composables/useLanguage'
-import { formatMinutes } from '@/utils/dispatchFormat'
+import { distanceHeadwayStats, formatMinutes } from '@/utils/dispatchFormat'
 import type { BunchingSeverity, HeadwaySample, HeadwayStats } from '@/types/dispatch'
 
-withDefaults(defineProps<{ samples: HeadwaySample[]; stats?: HeadwayStats | null }>(), { stats: null })
+const props = withDefaults(defineProps<{ samples: HeadwaySample[]; stats?: HeadwayStats | null }>(), { stats: null })
+
+/** Există măcar o statistică în timp (altfel cădem pe distanță și explicăm de ce). */
+const timeBased = computed(
+  () => props.stats != null && (props.stats.meanHeadwaySec != null || props.stats.cv != null || props.stats.meanWaitSec != null),
+)
+const distance = computed(() => distanceHeadwayStats(props.samples))
 
 const { t } = useLanguage()
 const fmtMin = formatMinutes
@@ -61,9 +83,14 @@ const severityLabel = (s: BunchingSeverity) =>
 <style scoped>
 .hw-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   gap: 10px;
   margin: 0 0 14px;
+}
+.hw-hint {
+  margin: 0 0 14px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
 }
 .stat {
   padding: 10px 12px;
@@ -137,10 +164,5 @@ const severityLabel = (s: BunchingSeverity) =>
 .pill-bunched {
   background: var(--live);
   color: #16181d;
-}
-@media (max-width: 560px) {
-  .hw-stats {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

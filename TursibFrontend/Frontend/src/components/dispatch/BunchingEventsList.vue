@@ -51,6 +51,7 @@ const { t } = useLanguage()
   overflow-y: auto;
 }
 .ev-item {
+  min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
@@ -62,6 +63,7 @@ const { t } = useLanguage()
 }
 .ev-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -76,19 +78,26 @@ const { t } = useLanguage()
   font-weight: var(--fw-semibold);
   font-size: var(--text-sm);
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 .ev-meta {
+  /* coloane care se refac singure: 4 pe card lat, 2 sau 1 pe card îngust; nicio lățime fixă */
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: 8px 12px;
   margin: 8px 0 0;
+}
+.ev-meta > div {
+  min-width: 0;
 }
 .ev-meta dt {
   font-size: 11px;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 .ev-meta dd {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
@@ -110,10 +119,5 @@ const { t } = useLanguage()
 .pill-bunched {
   background: var(--live);
   color: #16181d;
-}
-@media (max-width: 560px) {
-  .ev-meta {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 </style>
