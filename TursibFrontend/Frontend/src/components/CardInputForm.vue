@@ -2,6 +2,7 @@
 import { CreditCard } from 'lucide-vue-next'
 import { computed, reactive, watch } from 'vue'
 import FormField from './FormField.vue'
+import { useLanguage } from '@/composables/useLanguage'
 
 export interface CardData {
   cardholderName: string
@@ -14,6 +15,8 @@ export interface CardData {
 const emit = defineEmits<{
   (e: 'update', payload: { data: CardData; valid: boolean }): void
 }>()
+
+const { t } = useLanguage()
 
 const form = reactive<CardData>({
   cardholderName: '',
@@ -70,27 +73,27 @@ function detectBrand(cardNumber: string): 'visa' | 'mastercard' | 'unknown' {
 
 const brand = computed(() => detectBrand(form.cardNumber))
 
+// Calculată și înainte de „touched”, ca un card expirat să nu treacă drept valid
+const expiryProblem = computed(() => {
+  const m = parseInt(form.expiryMonth, 10)
+  const y = parseInt(form.expiryYear, 10)
+  if (!m || m < 1 || m > 12) return 'pageCardMonthError'
+  if (!y || y < 2000 || y > 2099) return 'pageCardYearError'
+  return new Date(y, m, 0, 23, 59, 59) < new Date() ? 'pageCardExpired' : null
+})
+
 const errors = computed(() => {
   const e: Record<string, string | undefined> = {}
   if (touched.cardholderName && form.cardholderName.trim().length < 2) {
-    e.cardholderName = 'Introdu numele de pe card'
+    e.cardholderName = t('pageCardNameError')
   }
   const digits = digitsOnly(form.cardNumber)
   if (touched.cardNumber) {
-    if (digits.length < 13) e.cardNumber = 'Număr de card incomplet'
-    else if (!luhn(form.cardNumber)) e.cardNumber = 'Număr de card invalid'
+    if (digits.length < 13) e.cardNumber = t('pageCardIncompleteNumber')
+    else if (!luhn(form.cardNumber)) e.cardNumber = t('pageCardInvalidNumber')
   }
-  if (touched.expiry) {
-    const m = parseInt(form.expiryMonth, 10)
-    const y = parseInt(form.expiryYear, 10)
-    if (!m || m < 1 || m > 12) e.expiry = 'Lună invalidă'
-    else if (!y || y < 2000 || y > 2099) e.expiry = 'An invalid'
-    else {
-      const last = new Date(y, m, 0, 23, 59, 59)
-      if (last < new Date()) e.expiry = 'Card expirat'
-    }
-  }
-  if (touched.cvv && !/^\d{3,4}$/.test(form.cvv)) e.cvv = 'CVV invalid (3–4 cifre)'
+  if (touched.expiry && expiryProblem.value) e.expiry = t(expiryProblem.value)
+  if (touched.cvv && !/^\d{3,4}$/.test(form.cvv)) e.cvv = t('pageCvvError')
   return e
 })
 
@@ -101,7 +104,7 @@ const isValid = computed(() => {
     /^\d{1,2}$/.test(form.expiryMonth) &&
     /^\d{4}$/.test(form.expiryYear) &&
     /^\d{3,4}$/.test(form.cvv) &&
-    !errors.value.expiry
+    !expiryProblem.value
   )
 })
 
@@ -142,19 +145,22 @@ function fillTestCard() {
 
 <template>
   <div class="card-form">
-    <FormField label="Numele de pe card" :error="errors.cardholderName" required>
+    <FormField :label="t('pageCardName')" for="cc-name" :error="errors.cardholderName" required>
       <input
-        v-model="form.cardholderName"
-        class="input"
-        :class="{ 'has-error': errors.cardholderName }"
-        type="text"
-        autocomplete="cc-name"
-        placeholder="ex. Ion Popescu"
-        @blur="touched.cardholderName = true"
-      />
+          v-model="form.cardholderName"
+          class="input"
+          :class="{ 'has-error': errors.cardholderName }"
+          type="text"
+          id="cc-name"
+          autocomplete="cc-name"
+          :aria-invalid="errors.cardholderName ? 'true' : undefined"
+          :aria-describedby="errors.cardholderName ? 'cc-name-error' : undefined"
+          :placeholder="t('pageCardNamePlaceholder')"
+          @blur="touched.cardholderName = true"
+        />
     </FormField>
 
-    <FormField label="Număr card" :error="errors.cardNumber" required>
+    <FormField :label="t('pageCardNumber')" for="cc-number" :error="errors.cardNumber" required>
       <div class="card-number-wrap">
         <input
           :value="form.cardNumber"
@@ -162,7 +168,10 @@ function fillTestCard() {
           :class="{ 'has-error': errors.cardNumber }"
           type="text"
           inputmode="numeric"
+          id="cc-number"
           autocomplete="cc-number"
+          :aria-invalid="errors.cardNumber ? 'true' : undefined"
+          :aria-describedby="errors.cardNumber ? 'cc-number-error' : undefined"
           placeholder="1234 5678 9012 3456"
           maxlength="23"
           @input="onCardNumberInput"
@@ -177,40 +186,49 @@ function fillTestCard() {
     </FormField>
 
     <div class="card-row">
-      <FormField label="Luna (LL)" :error="errors.expiry && touched.expiry ? '' : undefined" required>
+      <FormField :label="t('pageCardMonth')" for="cc-month" required>
         <input
           v-model="form.expiryMonth"
           class="input"
           :class="{ 'has-error': !!errors.expiry }"
           type="text"
           inputmode="numeric"
+          id="cc-month"
           autocomplete="cc-exp-month"
-          placeholder="LL"
+          :aria-invalid="errors.expiry ? 'true' : undefined"
+          :aria-describedby="errors.expiry ? 'cc-year-error' : undefined"
+          :placeholder="t('pageCardMonthPlaceholder')"
           maxlength="2"
           @blur="touched.expiry = true"
         />
       </FormField>
-      <FormField label="Anul" :error="errors.expiry" required>
+      <FormField :label="t('pageCardYear')" for="cc-year" :error="errors.expiry" required>
         <input
           v-model="form.expiryYear"
           class="input"
           :class="{ 'has-error': !!errors.expiry }"
           type="text"
           inputmode="numeric"
+          id="cc-year"
           autocomplete="cc-exp-year"
-          placeholder="AAAA"
+          :aria-invalid="errors.expiry ? 'true' : undefined"
+          :aria-describedby="errors.expiry ? 'cc-year-error' : undefined"
+          :placeholder="t('pageCardYearPlaceholder')"
           maxlength="4"
           @blur="touched.expiry = true"
         />
       </FormField>
-      <FormField label="CVV" :error="errors.cvv" required>
+      <FormField :label="t('pageCardCvv')" for="cc-cvv" :error="errors.cvv" required>
         <input
           v-model="form.cvv"
           class="input"
           :class="{ 'has-error': errors.cvv }"
           type="text"
           inputmode="numeric"
+          id="cc-cvv"
           autocomplete="cc-csc"
+          :aria-invalid="errors.cvv ? 'true' : undefined"
+          :aria-describedby="errors.cvv ? 'cc-cvv-error' : undefined"
           placeholder="123"
           maxlength="4"
           @blur="touched.cvv = true"
@@ -219,11 +237,9 @@ function fillTestCard() {
     </div>
 
     <div class="test-hint">
-      <div class="alert alert-info" style="font-size: var(--text-xs)">
-        <span>Plată simulată: poți folosi cardul de test <strong>4242 4242 4242 4242</strong> cu orice CVV și o dată de expirare în viitor.</span>
-      </div>
-      <button type="button" class="btn btn-ghost btn-test" @click="fillTestCard">
-        Completează automat
+      <p>{{ t('pageTestCardHint') }} <strong>4242 4242 4242 4242</strong></p>
+      <button type="button" class="btn btn-secondary btn-test" @click="fillTestCard">
+        {{ t('pageTestCardFill') }}
       </button>
     </div>
   </div>
@@ -261,18 +277,27 @@ function fillTestCard() {
 }
 .card-brand.brand-visa { color: #1a1f71; }
 .card-brand.brand-mastercard { color: #eb001b; }
+.dark .card-brand.brand-visa { color: #8aa2f5; }
+.dark .card-brand.brand-mastercard { color: #f2786d; }
 
 .test-hint {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-2);
   margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px dashed var(--border-secondary);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.test-hint strong {
+  color: var(--text-primary);
+  white-space: nowrap;
 }
 .btn-test {
-  align-self: flex-start;
-  font-size: var(--text-xs);
-  min-height: 36px;
-  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
 }
 
 @media (max-width: 520px) {

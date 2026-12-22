@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useOnboarding } from '@/composables/useOnboarding'
 import { useStatistics } from '@/composables/useStatistics'
 import { useLanguage } from '@/composables/useLanguage'
 import OnboardingTutorial from '@/components/OnboardingTutorial.vue'
 import HomeView from '@/views/HomeView.vue'
+import BottomNav from '@/components/BottomNav.vue'
+import '@/assets/pages.css'
 import { X } from 'lucide-vue-next'
 
 const { t } = useLanguage()
@@ -39,6 +41,52 @@ function goHome() {
   router.push('/')
 }
 
+// Titlul din bara panoului apare după ce titlul paginii a ieșit din ecran
+const PANEL_TITLES: Record<string, string> = {
+  favorites: 'favorites',
+  stationDetails: 'stationLabel',
+  settings: 'settings',
+  statistics: 'statistics',
+  about: 'aboutApp',
+  tickets: 'tickets',
+  'ticket-checkout': 'buyTicket'
+}
+const panelTitle = computed(() => {
+  const key = PANEL_TITLES[String(route.name)]
+  return key ? t(key) : ''
+})
+
+const sheet = ref<HTMLElement | null>(null)
+const scrolled = ref(false)
+const onSheetScroll = () => { scrolled.value = (sheet.value?.scrollTop ?? 0) > 56 }
+
+// Fiecare pagină din panou începe de sus
+watch(() => route.path, async () => {
+  scrolled.value = false
+  await nextTick()
+  if (sheet.value) sheet.value.scrollTop = 0
+})
+
+// Focusul intră în panou la deschidere și se întoarce de unde a plecat
+let returnFocusTo: HTMLElement | null = null
+watch(isPanelRoute, async open => {
+  if (open) {
+    returnFocusTo = document.activeElement as HTMLElement | null
+    await nextTick()
+    sheet.value?.focus({ preventScroll: true })
+  } else {
+    await nextTick()
+    returnFocusTo?.focus?.({ preventScroll: true })
+  }
+}, { immediate: true })
+
+const onKeydown = (event: KeyboardEvent) => {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (isPanelRoute.value && !showOnboarding.value) goHome()
+}
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onKeydown))
+
 </script>
 
 <template>
@@ -48,8 +96,9 @@ function goHome() {
     @close="showOnboarding = false"
   />
 
-  <!-- Map always visible in background for all non-admin/auth routes -->
-  <HomeView v-if="!isFullPageRoute" class="map-background" />
+  <!-- Map always visible in background for all non-admin/auth routes.
+       `inert` cât timp panoul e deschis, ca focusul să nu ajungă în spatele lui. -->
+  <HomeView v-if="!isFullPageRoute" class="map-background" :inert="isPanelRoute" />
 
   <!-- Panel overlay for secondary routes (tickets, settings, favorites, etc.) -->
   <Transition name="panel-slide">
@@ -58,17 +107,21 @@ function goHome() {
       class="panel-overlay"
       role="dialog"
       aria-modal="true"
+      :aria-label="panelTitle || 'Tursib'"
       @click.self="goHome"
     >
-      <div class="panel-sheet">
-        <div class="panel-header">
+      <div ref="sheet" class="panel-sheet" tabindex="-1" @scroll.passive="onSheetScroll">
+        <div class="panel-header" :class="{ 'is-scrolled': scrolled }">
           <div class="panel-handle"></div>
+          <span class="panel-title" aria-hidden="true">{{ panelTitle }}</span>
           <button type="button" class="panel-close" @click="goHome" :aria-label="t('close')">
             <X :size="20" aria-hidden="true" />
           </button>
         </div>
         <RouterView />
       </div>
+      <!-- Pe telefon tab-urile rămân la îndemână și cu un panou deschis -->
+      <BottomNav />
     </div>
   </Transition>
 
@@ -100,13 +153,16 @@ html, body, #app {
   background: var(--bg-overlay);
   display: flex;
   align-items: flex-end;
+  overflow: hidden;
+  /* loc pentru bara de jos */
+  padding-bottom: max(var(--nav-height), calc(59px + env(safe-area-inset-bottom, 0px)));
 }
 
 /* ---- Panel sheet (slides from bottom on mobile) ---- */
 .panel-sheet {
   position: relative;
   width: 100%;
-  max-height: calc(100dvh - var(--nav-height, 70px));
+  height: calc(100% - 20px - env(safe-area-inset-top, 0px));
   background: var(--bg-secondary);
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   overflow-y: auto;
@@ -114,6 +170,14 @@ html, body, #app {
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
+}
+
+.panel-sheet:focus {
+  outline: none;
+}
+
+.panel-sheet > :not(.panel-header) {
+  flex-shrink: 0;
 }
 
 /* ---- Sticky drag handle + close button ---- */
@@ -125,16 +189,37 @@ html, body, #app {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 10px 12px 8px;
+  min-height: 56px;
+  padding: 6px 12px;
   flex-shrink: 0;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.15s ease;
+}
+
+.panel-header.is-scrolled {
+  border-bottom-color: var(--border-primary);
 }
 
 .panel-handle {
+  position: absolute;
+  top: 6px;
   width: 36px;
   height: 4px;
   border-radius: 2px;
   background: var(--border-secondary);
+}
+
+.panel-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.panel-header.is-scrolled .panel-title {
+  opacity: 1;
 }
 
 .panel-close {
@@ -144,20 +229,23 @@ html, body, #app {
   transform: translateY(-50%);
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
-  background: transparent;
+  border-radius: 50%;
+  background: var(--bg-tertiary);
   border: none;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background 0.15s ease;
   flex-shrink: 0;
 }
 .panel-close:hover {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
+  background: var(--border-primary);
+}
+.panel-close:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
 }
 
 /* ---- Desktop: panel slides from right ---- */
@@ -165,10 +253,11 @@ html, body, #app {
   .panel-overlay {
     align-items: stretch;
     justify-content: flex-end;
+    padding-bottom: 0;
   }
   .panel-sheet {
     width: 500px;
-    max-height: 100dvh;
+    height: 100%;
     border-radius: 0;
     box-shadow: var(--shadow-xl);
   }
@@ -177,11 +266,7 @@ html, body, #app {
   }
   .panel-header {
     justify-content: flex-start;
-    padding: 16px 20px;
-  }
-  .panel-close {
-    position: static;
-    transform: none;
+    padding: 6px 16px;
   }
 }
 

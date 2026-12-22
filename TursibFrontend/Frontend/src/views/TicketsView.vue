@@ -1,18 +1,20 @@
 <template>
-  <div class="tickets-page">
-    <header class="tickets-header">
-      <h1 class="page-title">{{ t('tickets') }}</h1>
-      <p class="page-subtitle">{{ t('ticketsLead') }}</p>
-    </header>
+  <div class="pg-body">
+    <PageHeader :title="t('tickets')" :subtitle="t('ticketsLead')" :icon="TicketIcon" />
 
-    <div v-if="loading" class="loading-state" aria-busy="true">
-      <div class="skeleton" style="height: 220px"></div>
-      <div class="skeleton" style="height: 160px"></div>
-    </div>
-
-    <div v-else-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
+    <PageSkeleton v-if="loading" :rows="[220, 160]" />
 
     <template v-else>
+      <PageState
+        v-if="error"
+        variant="error"
+        :icon="errorIsConnection ? WifiOff : AlertTriangle"
+        :title="t('pageTicketsErrorTitle')"
+        :message="error"
+        retry
+        @retry="loadTickets"
+      />
+
       <!-- Biletul activ: QR + timp rămas -->
       <article v-if="activeTicket" class="active-ticket" :aria-label="t('activeTicket')">
         <div class="active-top">
@@ -39,8 +41,8 @@
       </article>
 
       <!-- Cumpără -->
-      <section class="tickets-section" :aria-label="t('buySection')">
-        <h2 class="section-label">{{ t('buySection') }}</h2>
+      <section class="pg-section" :aria-label="t('buySection')">
+        <h2 class="pg-section-label">{{ t('buySection') }}</h2>
         <div class="buy-grid">
           <RouterLink
             v-for="option in TICKET_CATALOG"
@@ -51,14 +53,21 @@
             <span class="buy-name">{{ t(option.nameKey) }}</span>
             <span class="buy-price">{{ formatPrice(option.price) }}</span>
             <span class="buy-desc">{{ t(option.descKey) }}</span>
+            <ChevronRight :size="18" class="buy-chevron" aria-hidden="true" />
           </RouterLink>
         </div>
-        <p v-if="tickets.length === 0" class="first-hint">{{ t('firstTicketHint') }}</p>
       </section>
+
+      <PageState
+        v-if="!error && tickets.length === 0"
+        :icon="TicketIcon"
+        :title="t('pageNoTickets')"
+        :message="t('firstTicketHint')"
+      />
 
       <!-- Istoric -->
       <section v-if="pastTickets.length > 0" class="tickets-section" :aria-label="t('historySection')">
-        <h2 class="section-label">{{ t('historySection') }}</h2>
+        <h2 class="pg-section-label">{{ t('historySection') }}</h2>
         <ul class="history">
           <li v-for="ticket in pastTickets" :key="ticket.id">
             <details class="history-item">
@@ -87,16 +96,22 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import QRCode from 'qrcode'
-import { ChevronDown } from 'lucide-vue-next'
+import { AlertTriangle, ChevronDown, ChevronRight, Ticket as TicketIcon, WifiOff } from 'lucide-vue-next'
+import PageHeader from '@/components/page/PageHeader.vue'
+import PageSkeleton from '@/components/page/PageSkeleton.vue'
+import PageState from '@/components/page/PageState.vue'
+import { apiErrorMessageKey } from '@/utils/apiErrors'
+import { localeFor } from '@/utils/locale'
 import ticketsService, { type Ticket } from '@/services/ticketsService'
 import { useLanguage } from '@/composables/useLanguage'
 import { TICKET_CATALOG, ticketOption, formatPrice, effectiveTicketStatus } from '@/constants/ticketCatalog'
 
-const { t } = useLanguage()
+const { t, currentLanguage } = useLanguage()
 
 const tickets = ref<Ticket[]>([])
-const loading = ref(false)
+const loading = ref(true)
 const error = ref<string | null>(null)
+const errorIsConnection = ref(false)
 const now = ref(Date.now())
 const qrDataUrl = ref<string | null>(null)
 
@@ -108,7 +123,9 @@ async function loadTickets() {
   try {
     tickets.value = await ticketsService.getMyTickets()
   } catch (err: any) {
-    error.value = err?.response?.data?.message || t('ticketsLoadError')
+    const key = apiErrorMessageKey(err)
+    errorIsConnection.value = key !== null
+    error.value = key ? t(key) : err?.response?.data?.message || t('ticketsLoadError')
   } finally {
     loading.value = false
   }
@@ -141,7 +158,7 @@ const countdown = computed(() => {
   const minutes = Math.floor((totalSeconds % 3600) / 60)
   const seconds = totalSeconds % 60
   const pad = (n: number) => String(n).padStart(2, '0')
-  if (days > 0) return `${days}z ${hours}h`
+  if (days > 0) return `${days}${t('pageDaysShort')} ${hours}h`
   if (hours > 0) return `${hours}h ${pad(minutes)}min`
   return `${pad(minutes)}:${pad(seconds)}`
 })
@@ -153,15 +170,15 @@ watch(() => activeTicket.value?.qrToken, async token => {
 }, { immediate: true })
 
 function formatTime(iso: string) {
-  return new Date(iso).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })
+  return new Date(iso).toLocaleTimeString(localeFor(currentLanguage.value), { hour: '2-digit', minute: '2-digit' })
 }
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('ro-RO', { day: 'numeric', month: 'short' })
+  return new Date(iso).toLocaleDateString(localeFor(currentLanguage.value), { day: 'numeric', month: 'short' })
 }
 
 function formatDateTime(iso: string) {
-  return new Date(iso).toLocaleString('ro-RO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return new Date(iso).toLocaleString(localeFor(currentLanguage.value), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 function shortCode(token: string) {
@@ -189,24 +206,6 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.tickets-page {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding: 20px 16px 32px;
-  font-variant-numeric: tabular-nums;
-}
-
-.tickets-header .page-subtitle {
-  margin-top: 4px;
-}
-
-.loading-state {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 /* Biletul activ */
 .active-ticket {
   display: flex;
@@ -307,23 +306,7 @@ onUnmounted(() => {
   color: #d6ddf5;
 }
 
-/* Secțiuni */
-.tickets-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.section-label {
-  margin: 0;
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: var(--fw-bold);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
-
+/* Cumpărare */
 .buy-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -331,6 +314,7 @@ onUnmounted(() => {
 }
 
 .buy-option {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -341,6 +325,17 @@ onUnmounted(() => {
   color: var(--text-primary);
   text-decoration: none;
   transition: border-color 0.15s ease;
+}
+
+.buy-option:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.buy-chevron {
+  position: absolute;
+  top: 14px;
+  right: 10px;
+  color: var(--text-tertiary);
 }
 
 .buy-option:first-child {
@@ -360,6 +355,7 @@ onUnmounted(() => {
 }
 
 .buy-name {
+  padding-right: 20px;
   font-size: 15px;
   font-weight: var(--fw-bold);
 }
@@ -376,12 +372,6 @@ onUnmounted(() => {
   color: var(--text-secondary);
 }
 
-.first-hint {
-  margin: 0;
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
 /* Istoric */
 .history {
   list-style: none;
@@ -393,6 +383,7 @@ onUnmounted(() => {
 }
 
 .history-item {
+  border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--bg-primary);
 }
