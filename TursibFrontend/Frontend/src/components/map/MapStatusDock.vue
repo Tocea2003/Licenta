@@ -1,0 +1,352 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { CircleHelp, CloudOff, LoaderCircle, RefreshCw, WifiOff, X } from 'lucide-vue-next'
+import { useLanguage } from '@/composables/useLanguage'
+import type { ApiState } from '@/composables/useApiHealth'
+import type { LiveStatus } from '@/utils/mapStatus'
+
+const props = defineProps<{
+  status: LiveStatus
+  title: string
+  detail: string
+  apiState: ApiState
+  /** API-ul răspunde din nou, dar pagina trebuie reîncărcată ca să aducă datele lipsă */
+  needsReload: boolean
+  /** traseul afișat pe hartă, dacă există */
+  route: { label: string; color: string } | null
+  /** un panou de călătorie ocupă colțul: ascundem starea live și legenda */
+  compact: boolean
+}>()
+
+defineEmits<{
+  closeRoute: []
+  retry: []
+  reload: []
+}>()
+
+const { t } = useLanguage()
+
+const legendOpen = ref(false)
+const tone = computed(() => {
+  if (props.status === 'live') return 'live'
+  if (props.status === 'offline' || props.status === 'disconnected') return 'error'
+  return 'idle'
+})
+</script>
+
+<template>
+  <div class="map-dock">
+    <div v-if="apiState === 'down' || apiState === 'slow' || needsReload" class="api-banner" :class="`api-banner--${apiState}`" role="alert">
+      <LoaderCircle v-if="apiState === 'slow'" :size="20" class="spin" aria-hidden="true" />
+      <CloudOff v-else :size="20" aria-hidden="true" />
+      <p>{{ apiState === 'slow' ? t('mapApiSlow') : apiState === 'down' ? t('mapApiDown') : t('mapApiRecovered') }}</p>
+      <button v-if="apiState === 'down'" type="button" class="api-banner__btn" @click="$emit('retry')">{{ t('retry') }}</button>
+      <button v-else-if="needsReload" type="button" class="api-banner__btn" @click="$emit('reload')">{{ t('mapReload') }}</button>
+    </div>
+
+    <div v-if="route" class="route-bar">
+      <span class="line-pill line-pill--lg" :style="{ background: route.color }">{{ route.label }}</span>
+      <button type="button" class="route-bar__close" @click="$emit('closeRoute')">
+        {{ t('closeRoute') }}
+        <X :size="18" aria-hidden="true" />
+      </button>
+    </div>
+
+    <template v-if="!compact">
+      <div v-if="legendOpen" id="map-legend" class="legend">
+        <h2 class="legend__title">{{ t('mapLegend') }}</h2>
+        <ul>
+          <li><span class="legend__icon"><span class="legend__bus">5</span></span>{{ t('mapLegendBus') }}</li>
+          <li><span class="legend__icon"><span class="legend__bus legend__bus--delayed">5</span></span>{{ t('mapLegendDelayed') }}</li>
+          <li><span class="legend__icon"><span class="legend__stop"></span></span>{{ t('mapLegendStop') }}</li>
+          <li><span class="legend__icon"><span class="legend__user"></span></span>{{ t('yourLocation') }}</li>
+          <li><span class="legend__icon"><span class="legend__walk"></span></span>{{ t('mapLegendWalk') }}</li>
+        </ul>
+      </div>
+
+      <button
+        type="button"
+        class="status-chip"
+        :class="`status-chip--${tone}`"
+        :aria-expanded="legendOpen"
+        aria-controls="map-legend"
+        :title="t('mapLegend')"
+        @click="legendOpen = !legendOpen"
+      >
+        <WifiOff v-if="status === 'offline' || status === 'disconnected'" :size="18" aria-hidden="true" />
+        <LoaderCircle v-else-if="status === 'connecting'" :size="18" class="spin" aria-hidden="true" />
+        <RefreshCw v-else-if="status === 'delayed'" :size="18" aria-hidden="true" />
+        <span v-else class="status-dot" aria-hidden="true"></span>
+        <span class="status-chip__text">
+          <span class="status-chip__title" aria-live="polite">{{ title }}</span>
+          <span v-if="detail" class="status-chip__detail">{{ detail }}</span>
+        </span>
+        <CircleHelp :size="18" class="status-chip__help" aria-hidden="true" />
+      </button>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.map-dock {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(360px, calc(100% - 32px));
+  pointer-events: none;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-dock > * {
+  pointer-events: auto;
+}
+
+.status-chip,
+.route-bar,
+.legend,
+.api-banner {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+}
+
+.status-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 6px 12px 6px 14px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.status-chip:focus-visible,
+.route-bar__close:focus-visible,
+.api-banner__btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+
+.status-chip > svg {
+  flex-shrink: 0;
+}
+
+.status-chip--error {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.status-chip__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.status-chip__title {
+  font-size: 14px;
+  font-weight: var(--fw-bold);
+  line-height: 1.3;
+}
+
+.status-chip__detail {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.status-chip__help {
+  color: var(--text-tertiary);
+}
+
+.status-dot {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+
+.status-chip--live .status-dot {
+  background: var(--live);
+  animation: pulse 2s ease-out infinite;
+}
+
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(232, 161, 0, 0.55); }
+  70%, 100% { box-shadow: 0 0 0 8px rgba(232, 161, 0, 0); }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.route-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 6px;
+  border-radius: var(--radius-full);
+}
+
+.route-bar .line-pill {
+  border-radius: var(--radius-full);
+}
+
+.route-bar__close {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  font: inherit;
+  font-size: 14px;
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+}
+
+.api-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-color: var(--color-warning);
+}
+
+.api-banner--down {
+  border-color: var(--color-danger);
+}
+
+.api-banner > svg {
+  flex-shrink: 0;
+}
+
+.api-banner p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.api-banner__btn {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+}
+
+.legend {
+  width: 280px;
+  max-width: 100%;
+  padding: 12px 14px;
+}
+
+.legend__title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.legend ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  font-size: 13px;
+}
+
+.legend__icon {
+  display: flex;
+  justify-content: center;
+  width: 32px;
+  flex-shrink: 0;
+}
+
+.legend__bus {
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: var(--fw-heavy);
+  line-height: 1;
+}
+
+.legend__bus--delayed {
+  opacity: 0.55;
+  filter: grayscale(0.8);
+}
+
+.legend__stop {
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--accent-primary);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.legend__user {
+  width: 14px;
+  height: 14px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #1e3fae;
+  box-shadow: 0 0 0 4px rgba(30, 63, 174, 0.25);
+}
+
+.legend__walk {
+  width: 26px;
+  border-top: 4px dotted var(--text-primary);
+}
+
+@media (max-width: 767px) {
+  .map-dock {
+    left: 10px;
+    right: 10px;
+    /* deasupra atribuirii hărții și a barei de navigare */
+    bottom: calc(var(--nav-height) + var(--safe-bottom) + 24px);
+    align-items: center;
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin,
+  .status-chip--live .status-dot {
+    animation: none;
+  }
+}
+</style>

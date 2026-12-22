@@ -382,3 +382,24 @@ describe('liveBuses store', () => {
     expect(store.source).toBeNull()
   })
 })
+
+describe('latestPositionAt', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    setActivePinia(createPinia())
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('remembers the newest timestamp even when the position is too old to show', async () => {
+    const store = useLiveBusesStore()
+    store.subscribe()
+    const oldSeconds = nowSeconds() - 3 * 86_400
+    childAdded('route_1_bus_0', fbBus(1, { timestamp: oldSeconds }))
+    await flush()
+
+    expect(store.buses).toEqual([])
+    expect(store.latestPositionAt).toBe(oldSeconds * 1000)
+    store.unsubscribe()
+  })
+})
