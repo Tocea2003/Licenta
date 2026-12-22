@@ -1,0 +1,314 @@
+/* Elementele create de Leaflet în afara arborelui Vue: tile-uri, markeri, popup-uri. */
+
+/* Tile-uri OSM estompate (paleta Semnal: hârtie caldă, puțină culoare) */
+.map-tiles {
+  filter: saturate(0.35) sepia(0.12) brightness(1.03) contrast(0.9);
+}
+.dark .map-tiles {
+  filter: invert(1) hue-rotate(180deg) saturate(0.25) brightness(0.82) contrast(0.95);
+}
+
+/* Iconițe div fără fundalul implicit Leaflet */
+.map-divicon {
+  background: transparent !important;
+  border: none !important;
+}
+
+/* Locația utilizatorului: punct albastru cu halo */
+.user-dot {
+  width: 22px;
+  height: 22px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #1e3fae;
+  border: 4px solid #fff;
+  box-shadow: 0 0 0 7px rgba(30, 63, 174, 0.2), 0 2px 6px rgba(22, 24, 29, 0.3);
+}
+
+/* Stațiile traseului ales */
+.route-stop {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: 4px solid var(--line, #1e3fae);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(22, 24, 29, 0.35);
+  cursor: pointer;
+}
+.route-stop--terminus {
+  border-width: 6px;
+}
+
+/* Pin în formă de picătură (adresă selectată / pin plasat) */
+.drop-pin {
+  width: 26px;
+  height: 26px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: #16181d;
+  border: 3px solid #fff;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(22, 24, 29, 0.3);
+}
+.drop-pin svg { transform: rotate(45deg); }
+.drop-pin--accent { background: #1e3fae; }
+
+.snapped-marker {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-sizing: border-box;
+  box-shadow: 0 1px 4px rgba(22, 24, 29, 0.3);
+}
+.snapped-marker.start { background: #1e3fae; }
+.snapped-marker.end { background: #16181d; border-radius: 3px; }
+
+/* Markeri autobuze live: eticheta liniei + săgeata direcției */
+.bus-marker-animated {
+  background: transparent !important;
+  border: none !important;
+  /* 0.5s pe transform (translate3d setat de Leaflet la setLatLng) */
+  transition: transform 0.5s ease-out !important;
+  will-change: transform;
+}
+
+.bus-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 7px 3px 4px;
+  border-radius: 8px;
+  background: var(--line, #5f6672);
+  color: #fff;
+  font-family: 'Archivo', 'Public Sans', sans-serif;
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 0 0 2px #fff, 0 3px 8px rgba(22, 24, 29, 0.28);
+  cursor: pointer;
+}
+/* Zonă de atingere mai mare decât eticheta */
+.bus-pin::after {
+  content: '';
+  position: absolute;
+  inset: -10px -4px;
+}
+.bus-pin__arrow {
+  width: 12px;
+  height: 12px;
+  fill: #fff;
+  flex-shrink: 0;
+}
+
+.bus-marker--highlighted { z-index: 1000 !important; }
+.bus-marker--highlighted .bus-pin {
+  padding: 4px 8px 4px 5px;
+  font-size: 15px;
+  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--line, #5f6672), 0 4px 12px rgba(22, 24, 29, 0.3);
+}
+.bus-marker--highlighted .bus-pin__arrow { width: 14px; height: 14px; }
+.bus-marker--dimmed .bus-pin { opacity: 0.45; }
+.bus-marker--delayed .bus-pin { opacity: 0.55; filter: grayscale(0.8); }
+
+/* Popup-uri: urmează tema (implicit Leaflet le lasă albe și în dark mode) */
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-xl);
+}
+.leaflet-popup-content-wrapper {
+  border-radius: 14px;
+}
+.leaflet-popup-content {
+  margin: 14px 16px;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.leaflet-popup-content p {
+  margin: 0;
+}
+.leaflet-container a.leaflet-popup-close-button {
+  width: 36px;
+  height: 36px;
+  font: 22px/36px var(--font-sans);
+  color: var(--text-secondary);
+}
+
+/* Popup autobuz */
+.bus-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 210px;
+}
+.bus-popup__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 20px;
+}
+.bus-popup__title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.bus-popup__name {
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.bus-popup__direction {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.bus-popup__next {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+.bus-popup__stops {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.bus-popup__eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.bus-popup__stop {
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 1.25;
+}
+.bus-popup__eta {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: var(--accent-primary);
+}
+.bus-popup__upcoming {
+  margin: -4px 0 0;
+  padding: 0 0 0 4px;
+  list-style: none;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.bus-popup__upcoming li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+.bus-popup__upcoming li::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border: 2px solid var(--border-secondary);
+  border-radius: 50%;
+}
+.bus-popup__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bus-popup__tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.bus-popup__tag.is-live { background: var(--live-soft); color: var(--live-ink); }
+.bus-popup__tag.is-ok { background: var(--color-success-soft); color: var(--color-success); }
+.bus-popup__occupancy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.bus-popup__bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-tertiary);
+  overflow: hidden;
+}
+.bus-popup__bar > div {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--color-success);
+}
+.occupancy-medium .bus-popup__bar > div { background: var(--live); }
+.occupancy-high .bus-popup__bar > div { background: var(--color-danger); }
+.bus-popup__updated {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.bus-popup__updated::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--live);
+}
+.bus-popup__updated.is-delayed::before { background: var(--text-tertiary); }
+
+/* Popup pin pe hartă */
+.pin-popup-address {
+  margin-bottom: 10px;
+  padding-right: 20px;
+  font-size: 14px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.pin-popup-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pin-action-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.pin-action-btn:hover { background: var(--bg-tertiary); }
+.pin-action-btn--primary { background: var(--accent-primary); color: var(--text-on-accent); }
+.pin-action-btn--primary:hover { background: var(--accent-primary-hover); }
+.pin-action-btn--close { background: transparent; color: var(--text-secondary); }

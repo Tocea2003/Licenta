@@ -1,5 +1,5 @@
 <template>
-  <div class="enhanced-search-container">
+  <div class="enhanced-search-container" @keydown.esc="closeResults" @keydown.enter="selectFirstResult">
 
     <!-- Origin Search (only in trip mode) -->
     <label v-if="tripMode" class="search-box origin-box">
@@ -152,7 +152,10 @@
       </div>
     </div>
 
-    <div v-if="showResults && !directionsActive && searchQuery && geocodeResults.length === 0 && filteredStations.length === 0 && !isSearching" class="search-panel search-panel--note">
+    <div v-if="showResults && !directionsActive && searchQuery && stations.length === 0" class="search-panel search-panel--note" role="status">
+      {{ t('mapStopsUnavailable') }}
+    </div>
+    <div v-else-if="showResults && !directionsActive && searchQuery && geocodeResults.length === 0 && filteredStations.length === 0 && !isSearching" class="search-panel search-panel--note" role="status">
       {{ t('noResultsFound') }}
     </div>
 
@@ -174,7 +177,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import type { Station } from '@/services/apiService'
 import { Bell, Briefcase, Bus, History, Home, MapPin, Search, Star, X } from 'lucide-vue-next'
 import { useFavorites, type FavoriteLocation } from '@/composables/useFavorites'
@@ -182,6 +185,7 @@ import { useRecentSearches } from '@/composables/useRecentSearches'
 import { useStatistics } from '@/composables/useStatistics'
 import { searchAddresses, type GeocodingResult } from '@/services/geocodingService'
 import { useLanguage } from '@/composables/useLanguage'
+import { searchByName } from '@/utils/searchText'
 
 const { t } = useLanguage()
 
@@ -240,36 +244,19 @@ watch(() => props.directionsActive, (active) => {
 let searchTimeout: number | null = null
 let originSearchTimeout: number | null = null
 
-// Filtrează stațiile după query
+// Filtrează stațiile după query (fără diacritice)
 const filteredStations = computed(() => {
-  if (!searchQuery.value.trim()) {
-    return []
-  }
-  
-  const query = searchQuery.value.toLowerCase()
-  const filtered = props.stations
-    .filter(s => s.name.toLowerCase().includes(query))
-    .slice(0, 5)
-  
+  const filtered = searchByName(props.stations, searchQuery.value)
+
   // Sortează după distanță dacă avem locația
-  if (selectedLocation.value) {
-    return filtered.sort((a, b) => {
-      const distA = getDistance(
-        selectedLocation.value!.lat,
-        selectedLocation.value!.lon,
-        a.latitude,
-        a.longitude
-      )
-      const distB = getDistance(
-        selectedLocation.value!.lat,
-        selectedLocation.value!.lon,
-        b.latitude,
-        b.longitude
-      )
-      return distA - distB
-    })
+  const from = selectedLocation.value
+  if (from) {
+    return filtered.sort((a, b) =>
+      getDistance(from.lat, from.lon, a.latitude, a.longitude) -
+      getDistance(from.lat, from.lon, b.latitude, b.longitude)
+    )
   }
-  
+
   return filtered
 })
 
@@ -313,10 +300,7 @@ const handleOriginSearch = () => {
   }
   
   // Filter stations
-  const query = originQuery.value.toLowerCase()
-  filteredOriginStations.value = props.stations
-    .filter(s => s.name.toLowerCase().includes(query))
-    .slice(0, 5)
+  filteredOriginStations.value = searchByName(props.stations, originQuery.value)
   
   // Geocode addresses with debounce
   if (originSearchTimeout) {
@@ -495,7 +479,6 @@ const selectStation = (station: Station) => {
     
     // Dacă avem și origine, calculează traseu multimodal
     if (originLocation.value) {
-      console.log('🚀 Calculez traseu către stația:', station.name)
       emit('routeSearchRequested', originLocation.value, destinationLocation.value)
     }
     return
@@ -541,7 +524,7 @@ const selectFavorite = (favorite: FavoriteLocation) => {
       if (nearestStation) {
         emit(
           'walkingDirectionsRequested',
-          { lat: props.userLocation.lat, lon: props.userLocation.lon, name: 'My location' },
+          { lat: props.userLocation.lat, lon: props.userLocation.lon, name: t('yourLocation') },
           nearestStation
         )
       }
@@ -582,18 +565,48 @@ const clearSearch = () => {
   showResults.value = false
 }
 
+const closeResults = (event?: Event) => {
+  showResults.value = false
+  showOriginResults.value = false
+  ;(event?.target as HTMLElement | null)?.blur()
+}
+
+// Enter în câmp alege primul rezultat din listă
+const selectFirstResult = (event: KeyboardEvent) => {
+  const input = event.target as HTMLElement
+  if (input.tagName !== 'INPUT' || props.directionsActive) return
+
+  if (input.closest('.origin-box')) {
+    const station = filteredOriginStations.value[0]
+    const address = geocodeOriginResults.value[0]
+    if (address) selectOriginAddress(address)
+    else if (station) selectOriginStation(station)
+    return
+  }
+
+  const station = filteredStations.value[0]
+  const address = geocodeResults.value[0]
+  if (station) selectStation(station)
+  else if (address) selectAddress(address)
+  else return
+  input.blur()
+}
+
 // Închide rezultatele când se dă click în afară
 const handleClickOutside = (event: MouseEvent) => {
   const target = event.target as HTMLElement
   if (!target.closest('.enhanced-search-container')) {
     showResults.value = false
+    showOriginResults.value = false
   }
 }
 
-// Adaugă event listener pentru click outside
-if (typeof window !== 'undefined') {
-  window.addEventListener('click', handleClickOutside)
-}
+onMounted(() => window.addEventListener('click', handleClickOutside))
+onUnmounted(() => {
+  window.removeEventListener('click', handleClickOutside)
+  if (searchTimeout) clearTimeout(searchTimeout)
+  if (originSearchTimeout) clearTimeout(originSearchTimeout)
+})
 </script>
 
 <style scoped>
@@ -613,12 +626,17 @@ if (typeof window !== 'undefined') {
 
 @media (max-width: 767px) {
   .enhanced-search-container {
-    left: 16px;
-    right: 72px;
+    left: 10px;
+    right: 70px;
     transform: none;
     top: 16px;
     width: auto;
     max-width: none;
+    z-index: 1140; /* sub fundalul și panoul planificatorului */
+  }
+
+  .search-panel {
+    max-height: 50dvh;
   }
 }
 
