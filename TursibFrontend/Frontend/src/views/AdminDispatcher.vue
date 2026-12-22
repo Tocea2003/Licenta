@@ -366,6 +366,8 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 .field-label {
   font-size: var(--text-xs);
@@ -373,14 +375,15 @@ onMounted(async () => {
   color: var(--text-secondary);
 }
 .select-wrap {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .select {
   min-height: 44px;
-  min-width: 240px;
-  max-width: 100%;
+  flex: 1 1 240px;
+  min-width: 0;
   padding: 0 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);

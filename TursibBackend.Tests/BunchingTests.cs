@@ -310,6 +310,23 @@ public class BunchingPipelineTests : IClassFixture<BunchingWebAppFactory>
     }
 }
 
+public class HeadwayStatsDtoTests
+{
+    private static HeadwaySample Sample(string leader, double? timeSec) =>
+        new(7, 0, leader, "f-" + leader, "T1", "T2", 900, timeSec, 600, timeSec / 600, 1_800_000_000);
+
+    [Fact]
+    public void Cv_NeedsAtLeastTwoTimeHeadways()
+    {
+        var one = RouteHeadwaysDto.From(7, 0, 0, [Sample("a", 160), Sample("b", null)], new BunchingOptions()).Stats;
+        Assert.Equal(160, one.MeanHeadwaySec);
+        Assert.Null(one.Cv);
+
+        var two = RouteHeadwaysDto.From(7, 0, 0, [Sample("a", 300), Sample("b", 900)], new BunchingOptions()).Stats;
+        Assert.Equal(0.5, two.Cv);
+    }
+}
+
 /// <summary>The headway endpoint answers (empty), not 500, when the twin is off.</summary>
 public class HeadwaysDisabledTests : IClassFixture<AuthWebAppFactory>
 {
