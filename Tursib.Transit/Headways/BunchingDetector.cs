@@ -125,6 +125,22 @@ public sealed class BunchingDetector
         return changes;
     }
 
+    /// <summary>
+    /// Closes every open episode at <paramref name="now"/> (graceful shutdown: the detector is about
+    /// to be forgotten, so rows must not be left open). Returns the closed episodes and clears all state.
+    /// </summary>
+    public IReadOnlyList<BunchingEpisode> CloseAll(long now)
+    {
+        var closed = new List<BunchingEpisode>();
+        foreach (var st in _pairs.Values)
+        {
+            if (st.Open is not null)
+                closed.Add(Snapshot(st.Open.Id, null, st, st.Open.StartedAt, endedAt: Math.Max(now, st.Open.StartedAt), template: st.Open));
+        }
+        _pairs.Clear();
+        return closed;
+    }
+
     private void Close(PairKey key, PairState st, long now, List<BunchingEpisode> changes)
     {
         changes.Add(Snapshot(st.Open!.Id, null, st, st.Open.StartedAt, endedAt: now, template: st.Open));
