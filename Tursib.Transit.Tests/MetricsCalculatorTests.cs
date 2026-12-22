@@ -1,4 +1,7 @@
 using Tursib.Transit.Experiments;
+using Tursib.Transit.Geometry;
+using Tursib.Transit.Gtfs;
+using Tursib.Transit.Network;
 using Tursib.Transit.Simulation;
 
 namespace Tursib.Transit.Tests;
@@ -119,6 +122,97 @@ public class MetricsCalculatorTests
         Assert.Equal(70.0, reference.ScheduledDepSec(t0, 1)!.Value);
         Assert.Equal(670.0, reference.ScheduledDepSec(t1, 1)!.Value);
         Assert.Null(reference.ScheduledDepSec("nope", 1));
+    }
+
+    // --- Real lines: several patterns, uneven and doubled departures --------------------
+
+    /// <summary>
+    /// Stops 1-2-3-4-5 along one straight line. Pattern "long" serves all of them, pattern
+    /// "short" begins at stop 2, so shared stops have different indexes on the two patterns.
+    /// </summary>
+    internal static TransitNetwork TwoPatterns(params (string TripId, bool Short, int StartSec)[] trips)
+    {
+        var stops = Enumerable.Range(1, 5).Select(i => new StopInfo(i, $"S{i}", new GeoPoint(45.79 + i * 0.004, 24.15))).ToList();
+        var shape = new[]
+        {
+            new GtfsShapePointRow("L", 1, 45.79, 24.15),
+            new GtfsShapePointRow("L", 2, 45.82, 24.15),
+        };
+        var tripRows = trips.Select(t => new GtfsTripRow(t.TripId, 1, 0, "WD", "L")).ToList();
+        var times = trips.SelectMany(t => Enumerable.Range(t.Short ? 2 : 1, t.Short ? 4 : 5)
+            .Select((stop, i) => new GtfsStopTimeRow(t.TripId, i + 1, stop,
+                GtfsTime.Format(t.StartSec + 60 * i), GtfsTime.Format(t.StartSec + 60 * i)))).ToList();
+        return TransitNetworkBuilder.Build(new GtfsSnapshot(tripRows, times, shape, stops),
+            new DateOnly(2026, 12, 16), new HashSet<string> { "WD" });
+    }
+
+    private static ScheduleReference Timetable(TransitNetwork net) =>
+        ScheduleReference.From(net, new SimulationScenario([1], 0, 0, 86_400, []));
+
+    /// <summary>The events of a run in which every trip is <paramref name="lateSec"/> behind its timetable.</summary>
+    private static List<StopEvent> Run(TransitNetwork net, Func<string, double>? lateSec = null) =>
+        net.Trips.Values.SelectMany(t => t.DepSec.Select((dep, i) =>
+        {
+            var at = dep + (lateSec?.Invoke(t.TripId) ?? 0);
+            return new StopEvent("bus_" + t.TripId, t.TripId, 1, 0, i, net.PatternOf(t).StopIds[i], at, at, 0, 0);
+        })).ToList();
+
+    [Fact]
+    public void Headways_AreMeasuredBetweenAllPatternsThatServeAStop()
+    {
+        // Long and short trips alternate: stops 2-4 see a bus every 600 s, though each pattern alone
+        // runs every 1200 s and gives those stops different indexes.
+        var net = TwoPatterns(("L1", false, 0), ("S1", true, 660), ("L2", false, 1200), ("S2", true, 1860), ("L3", false, 2400));
+        Assert.Equal(2, net.Patterns.Count);
+
+        var m = MetricsCalculator.Compute("mixed", 1, Run(net), Timetable(net));
+
+        Assert.Equal(0, m.HeadwayCv, 1e-9);
+        Assert.Equal(300, m.MeanWaitSec, 1e-9);
+        Assert.Equal(0, m.ExcessWaitSec, 1e-9);
+    }
+
+    [Fact]
+    public void UnevenTimetableRunExactly_HasItsOwnCvButNoDeviation()
+    {
+        var net = TwoPatterns(("A", false, 0), ("B", false, 300), ("C", false, 1200));
+
+        var punctual = MetricsCalculator.Compute("p", 1, Run(net), Timetable(net));
+        Assert.Equal(0.5, punctual.HeadwayCv, 1e-9); // 300, 900
+        Assert.Equal(0.5, punctual.ScheduledHeadwayCv, 1e-9);
+        Assert.Equal(0, punctual.HeadwayDeviation, 1e-9);
+        Assert.Equal(0, punctual.ExcessWaitSec, 1e-9);
+        Assert.Equal(240, punctual.ScheduledTripTimeSec, 1e-9);
+
+        // B 300 s late makes the headways even: the CV improves to 0, the timetable is still missed.
+        var even = MetricsCalculator.Compute("e", 1, Run(net, id => id == "B" ? 300 : 0), Timetable(net));
+        Assert.Equal(0, even.HeadwayCv, 1e-9);
+        Assert.Equal(0.5, even.HeadwayDeviation, 1e-9); // RMS 300 over a mean of 600
+        Assert.Equal(300 - 375, even.ExcessWaitSec, 1e-9);
+    }
+
+    [Fact]
+    public void DoubledDeparture_IsNotABunchingEpisode()
+    {
+        var net = TwoPatterns(("A", false, 0), ("B", false, 600), ("B-double", false, 600), ("C", false, 1200));
+
+        Assert.Equal(0, MetricsCalculator.Compute("d", 1, Run(net), Timetable(net)).BunchingEpisodes);
+
+        // The next regular bus catching up with the double still is one.
+        var late = Run(net, id => id.StartsWith('B') ? 550 : 0);
+        Assert.Equal(1, MetricsCalculator.Compute("d", 1, late, Timetable(net)).BunchingEpisodes);
+    }
+
+    [Fact]
+    public void Overtaking_DoesNotChangeTheScheduledWait()
+    {
+        // B is 700 s late and ends up behind C: the timetable reference stays 600, 600, 600.
+        var net = TwoPatterns(("A", false, 0), ("B", false, 600), ("C", false, 1200), ("D", false, 1800));
+
+        var m = MetricsCalculator.Compute("o", 1, Run(net, id => id == "B" ? 700 : 0), Timetable(net));
+
+        Assert.Equal(300, m.ScheduledWaitSec, 1e-9);
+        Assert.Equal(m.MeanWaitSec - 300, m.ExcessWaitSec, 1e-9);
     }
 
     [Fact]

@@ -3,7 +3,12 @@
 Rezultatele de mai jos sunt produse de `BusSimulator experiment` (cod în `Tursib.Transit/Experiments/`),
 rulat local pe 2026-12-18. Toate numerele sunt generate de rulare, nu editate de mână; seriile brute pe
 sămânță sunt în `docs/experiments/stage4-holding-A.csv`. Decizia de proiectare e în
-[ADR-010](../adr/010-holding-control-and-experiments.md).
+[ADR-010](../adr/010-holding-control-and-experiments.md). Același experiment pe linii Tursib reale, cu
+concluzii mai puțin favorabile, e în [stage4-holding-real-lines.md](stage4-holding-real-lines.md).
+
+> **Corecție, 2026-12-22.** Coloana „Așteptare în exces" din A și D a fost recalculată: referința de orar
+> era greșită când un autobuz îl depășea pe altul (4 din cele 90 de rulări din A, toate fără control). Baza
+> trece de la 39,7 la 40,5 s, iar diferențele cresc cu 0,8 s. Toate celelalte cifre s-au reprodus identic.
 
 ## 1. Întrebarea
 
@@ -74,7 +79,7 @@ Toate se calculează din `StopEvent` (`MetricsCalculator`).
 - **CV headway**: abatere standard (populație) / medie a intervalelor dintr-o stație, mediată peste stații.
 - **Așteptare medie**: pentru pasageri care sosesc la întâmplare, `E[H²] / (2·E[H])` pe intervalele unei
   stații, mediată peste stații. **Așteptare în exces** = aceeași mărime minus cea implicată de orar (aceleași
-  perechi de autobuze, intervale programate); pe o linie perfect regulată de 600 s, așteptarea programată e 300 s.
+  curse, în ordinea din orar); pe o linie perfect regulată de 600 s, așteptarea programată e 300 s.
 - **Episod de bunching**: o pereche consecutivă (lider, urmăritor) a aceleiași rute și direcții al cărei interval
   de plecare dintr-o stație e sub **0,25 × intervalul programat** al perechii (150 s aici). Mai multe stații
   consecutive în care *aceeași pereche* e în bunching se numără ca **un singur** episod.
@@ -88,7 +93,7 @@ Toate se calculează din `StopEvent` (`MetricsCalculator`).
 
 | Politică | Replicări | CV headway | Așteptare medie (s) | Așteptare în exces (s) | Episoade bunching | Hold mediu/cursă (s) | Timp mediu de cursă (s) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| no-control | 30 | 0.331 ± 0.008 | 340.5 ± 1.9 | 39.7 ± 1.9 | 3.20 ± 0.38 | 0.0 ± 0.0 | 1232.2 ± 3.2 |
+| no-control | 30 | 0.331 ± 0.008 | 340.5 ± 1.9 | 40.5 ± 1.9 | 3.20 ± 0.38 | 0.0 ± 0.0 | 1232.2 ± 3.2 |
 | threshold(alpha=0.8,max=120s) | 30 | 0.255 ± 0.007 | 322.9 ± 1.3 | 22.9 ± 1.3 | 0.07 ± 0.09 | 57.7 ± 2.1 | 1281.6 ± 3.5 |
 | daganzo(slack=60s,alpha=0.6,max=180s) | 30 | 0.145 ± 0.004 | 315.8 ± 0.5 | 15.8 ± 0.5 | 0.00 ± 0.00 | 357.7 ± 2.9 | 1581.3 ± 3.9 |
 
@@ -96,8 +101,8 @@ Diferențe pereche față de **no-control** (politică − bază, aceeași săm�
 
 | Politică | Δ CV headway | Δ Așteptare medie (s) | Δ Așteptare în exces (s) | Δ Episoade bunching | Δ Hold mediu/cursă (s) | Δ Timp mediu de cursă (s) |
 |---|---:|---:|---:|---:|---:|---:|
-| threshold(alpha=0.8,max=120s) | -0.076 ± 0.004 | -17.6 ± 1.1 | -16.8 ± 1.3 | -3.13 ± 0.36 | +57.7 ± 2.1 | +49.4 ± 2.7 |
-| daganzo(slack=60s,alpha=0.6,max=180s) | -0.186 ± 0.006 | -24.7 ± 1.7 | -23.9 ± 1.7 | -3.20 ± 0.38 | +357.7 ± 2.9 | +349.1 ± 3.3 |
+| threshold(alpha=0.8,max=120s) | -0.076 ± 0.004 | -17.6 ± 1.1 | -17.6 ± 1.1 | -3.13 ± 0.36 | +57.7 ± 2.1 | +49.4 ± 2.7 |
+| daganzo(slack=60s,alpha=0.6,max=180s) | -0.186 ± 0.006 | -24.7 ± 1.7 | -24.7 ± 1.7 | -3.20 ± 0.38 | +357.7 ± 2.9 | +349.1 ± 3.3 |
 
 Citire (tot din tabelul de mai sus):
 
@@ -154,7 +159,7 @@ Chiar fără întârzieri injectate, zgomotul produce o neregularitate (CV 0,107
 
 | Politică | Replicări | CV headway | Așteptare medie (s) | Așteptare în exces (s) | Episoade bunching | Hold mediu/cursă (s) | Timp mediu de cursă (s) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| no-control | 30 | 0.331 ± 0.008 | 340.5 ± 1.9 | 39.7 ± 1.9 | 3.20 ± 0.38 | 0.0 ± 0.0 | 1232.2 ± 3.2 |
+| no-control | 30 | 0.331 ± 0.008 | 340.5 ± 1.9 | 40.5 ± 1.9 | 3.20 ± 0.38 | 0.0 ± 0.0 | 1232.2 ± 3.2 |
 | threshold(alpha=0.8,max=120s) | 30 | 0.255 ± 0.007 | 322.9 ± 1.3 | 22.9 ± 1.3 | 0.07 ± 0.09 | 57.7 ± 2.1 | 1281.6 ± 3.5 |
 | threshold(alpha=0.6,max=120s) | 30 | 0.280 ± 0.006 | 328.0 ± 1.3 | 28.0 ± 1.3 | 0.27 ± 0.16 | 27.7 ± 1.9 | 1253.2 ± 3.2 |
 | threshold(alpha=1,max=180s) | 30 | 0.135 ± 0.005 | 310.5 ± 0.5 | 10.5 ± 0.5 | 0.00 ± 0.00 | 205.9 ± 5.2 | 1425.9 ± 5.2 |
@@ -166,12 +171,12 @@ Diferențe pereche față de **no-control** (politică − bază, aceeași săm�
 
 | Politică | Δ CV headway | Δ Așteptare medie (s) | Δ Așteptare în exces (s) | Δ Episoade bunching | Δ Hold mediu/cursă (s) | Δ Timp mediu de cursă (s) |
 |---|---:|---:|---:|---:|---:|---:|
-| threshold(alpha=0.8,max=120s) | -0.076 ± 0.004 | -17.6 ± 1.1 | -16.8 ± 1.3 | -3.13 ± 0.36 | +57.7 ± 2.1 | +49.4 ± 2.7 |
-| threshold(alpha=0.6,max=120s) | -0.051 ± 0.004 | -12.5 ± 1.1 | -11.7 ± 1.3 | -2.93 ± 0.40 | +27.7 ± 1.9 | +21.0 ± 1.6 |
-| threshold(alpha=1,max=180s) | -0.195 ± 0.007 | -30.0 ± 1.7 | -29.2 ± 1.7 | -3.20 ± 0.38 | +205.9 ± 5.2 | +193.7 ± 5.2 |
-| daganzo(slack=60s,alpha=0.6,max=180s) | -0.186 ± 0.006 | -24.7 ± 1.7 | -23.9 ± 1.7 | -3.20 ± 0.38 | +357.7 ± 2.9 | +349.1 ± 3.3 |
-| daganzo(slack=20s,alpha=0.6,max=180s) | -0.166 ± 0.005 | -27.7 ± 1.6 | -26.9 ± 1.6 | -3.20 ± 0.38 | +197.5 ± 2.9 | +188.0 ± 3.0 |
-| daganzo(slack=30s,alpha=0.3,max=90s) | -0.109 ± 0.004 | -21.0 ± 1.2 | -20.2 ± 1.3 | -3.13 ± 0.36 | +124.0 ± 1.4 | +117.2 ± 2.3 |
+| threshold(alpha=0.8,max=120s) | -0.076 ± 0.004 | -17.6 ± 1.1 | -17.6 ± 1.1 | -3.13 ± 0.36 | +57.7 ± 2.1 | +49.4 ± 2.7 |
+| threshold(alpha=0.6,max=120s) | -0.051 ± 0.004 | -12.5 ± 1.1 | -12.5 ± 1.1 | -2.93 ± 0.40 | +27.7 ± 1.9 | +21.0 ± 1.6 |
+| threshold(alpha=1,max=180s) | -0.195 ± 0.007 | -30.0 ± 1.7 | -30.0 ± 1.7 | -3.20 ± 0.38 | +205.9 ± 5.2 | +193.7 ± 5.2 |
+| daganzo(slack=60s,alpha=0.6,max=180s) | -0.186 ± 0.006 | -24.7 ± 1.7 | -24.7 ± 1.7 | -3.20 ± 0.38 | +357.7 ± 2.9 | +349.1 ± 3.3 |
+| daganzo(slack=20s,alpha=0.6,max=180s) | -0.166 ± 0.005 | -27.7 ± 1.6 | -27.7 ± 1.6 | -3.20 ± 0.38 | +197.5 ± 2.9 | +188.0 ± 3.0 |
+| daganzo(slack=30s,alpha=0.3,max=90s) | -0.109 ± 0.004 | -21.0 ± 1.2 | -21.0 ± 1.2 | -3.13 ± 0.36 | +124.0 ± 1.4 | +117.2 ± 2.3 |
 
 - `threshold(alpha=1,max=180s)` obține o reducere de CV (−0,195) comparabilă cu `daganzo` implicit (−0,186) la
   ~jumătate din cost (+194 s față de +349 s).
@@ -208,7 +213,7 @@ fără control (1,30 episoade față de 3,20), pentru că dwell-ul crește mai p
   îmbarcați în timpul unei rețineri (costul real al holding-ului pentru ei). „Timp mediu de cursă" măsoară
   doar costul vehiculului; o analiză pe pasager (încărcare × hold) lipsește.
 - **Fără depășire și fără capacitate**: un autobuz poate ajunge în fața celui din față dacă acesta e foarte
-  întârziat (nu se întâmplă la perturbările de aici); capacitatea vehiculului nu limitează îmbarcarea.
+  întârziat (rar aici: în 4 din cele 90 de rulări din A); capacitatea vehiculului nu limitează îmbarcarea.
 - **Tranzient de pornire**: în fereastra de 3 ore primul autobuz nu are lider și nu e reținut; reținerea
   `daganzo` crește de la 0 la regimul stabil (150 s) în primele curse, ceea ce întinde ușor intervalul mediu
   (~+8 s pe 600) și probabil explică o parte din creșterea așteptării medii din B și C. Un regim staționar

@@ -72,9 +72,12 @@ namespace BusSimulator
                 Console.Error.WriteLine($"error: only {tripsInScope} trip(s) of route {routeId} start in {GtfsTime.Format(parsed.FromSec)}-{GtfsTime.Format(parsed.ToSec)}.");
                 return 1;
             }
-            foreach (var p in parsed.Perturbations.OfType<DelayInjection>())
-                if (!net.Trips.ContainsKey(p.TripId))
-                    Console.Error.WriteLine($"warning: trip '{p.TripId}' is not in the network; its delay is ignored.");
+            var problems = ExperimentRunner.IneffectivePerturbations(net, scenario);
+            if (problems.Count > 0)
+            {
+                foreach (var problem in problems) Console.Error.WriteLine($"error: --perturb: {problem}.");
+                return 1;
+            }
 
             var options = new SimulationOptions(Seed: parsed.Seed, DemandMultiplier: parsed.Demand);
             Console.Error.WriteLine($"experiment: route {routeId}, {tripsInScope} trips, {GtfsTime.Format(parsed.FromSec)}-{GtfsTime.Format(parsed.ToSec)}, "
@@ -108,6 +111,8 @@ namespace BusSimulator
             sb.AppendLine("Perturbări: " + (a.Perturbations.Count == 0 ? "niciuna" : string.Join("; ", a.Perturbations.Select(Describe))));
             sb.AppendLine();
             sb.Append(ExperimentReport.ToMarkdown(summaries));
+            sb.AppendLine();
+            sb.Append(ExperimentReport.TimetableToMarkdown(summaries));
             return sb.ToString();
         }
 
