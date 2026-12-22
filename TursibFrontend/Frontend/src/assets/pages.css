@@ -1,0 +1,78 @@
+/* Paginile din panoul lateral (bilete, favorite, setări, stație…) — design Semnal.
+   Prefixul `pg-` ține regulile departe de hartă, sidebar și admin. */
+
+.pg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px 16px calc(32px + var(--safe-bottom));
+  font-variant-numeric: tabular-nums;
+}
+
+.pg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pg-section-label {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.pg-card {
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--bg-primary);
+  overflow: hidden;
+}
+
+/* Mesaj în pagină (confirmare, eroare) */
+.pg-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  font-weight: var(--fw-semibold);
+  line-height: 1.45;
+}
+
+.pg-notice svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.pg-notice a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.pg-notice--error { background: var(--color-danger-soft); color: var(--color-danger); border-color: var(--color-danger); }
+.pg-notice--success { background: var(--color-success-soft); color: var(--color-success); border-color: var(--color-success); }
+.pg-notice--info { background: var(--bg-tertiary); color: var(--text-primary); border-color: var(--border-primary); }
+
+/* Eroare de validare sub un câmp */
+.pg-field-error {
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
+  color: var(--color-danger);
+}
+
+.pg-field-hint {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* Linkurile cu aspect de buton păstrează culoarea textului (altfel `a:hover` o suprascrie) */
+a.btn:hover { text-decoration: none; }
+a.btn-primary:hover { color: var(--text-on-accent); }
+a.btn-secondary:hover { color: var(--text-primary); }

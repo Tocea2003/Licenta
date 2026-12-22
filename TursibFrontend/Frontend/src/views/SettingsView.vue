@@ -1,14 +1,27 @@
 <template>
-  <div class="settings-page">
-    <header>
-      <h1 class="page-title">{{ t('settings') }}</h1>
-      <p class="page-subtitle">{{ t('personalizeExperience') }}</p>
-    </header>
+  <div class="pg-body">
+    <PageHeader :title="t('settings')" :subtitle="t('personalizeExperience')" :icon="SettingsIcon" />
+
+    <!-- Profil -->
+    <section class="profile pg-card" :aria-label="t('account')">
+      <span class="profile-avatar" aria-hidden="true">
+        <template v-if="isLoggedIn && user">{{ user.username.charAt(0).toUpperCase() }}</template>
+        <UserRound v-else :size="24" />
+      </span>
+      <div class="profile-text">
+        <span class="profile-name">{{ isLoggedIn && user ? user.username : t('pageGuest') }}</span>
+        <span class="profile-desc">{{ isLoggedIn ? t('pageSignedIn') : t('pageGuestDesc') }}</span>
+      </div>
+      <div v-if="!isLoggedIn" class="profile-actions">
+        <router-link to="/login" class="btn btn-primary">{{ t('loginButton') }}</router-link>
+        <router-link to="/signup" class="btn btn-secondary">{{ t('createAccount') }}</router-link>
+      </div>
+    </section>
 
     <!-- Notificări -->
-    <section class="settings-section" aria-labelledby="sec-notifications">
-      <h2 id="sec-notifications" class="section-label">{{ t('notifications') }}</h2>
-      <div class="settings-card">
+    <section class="pg-section" aria-labelledby="sec-notifications">
+      <h2 id="sec-notifications" class="pg-section-label">{{ t('notifications') }}</h2>
+      <div class="settings-card pg-card">
         <div class="row">
           <span class="row-icon" aria-hidden="true"><Bell :size="18" /></span>
           <span class="row-text">
@@ -17,6 +30,7 @@
           </span>
           <button type="button" role="switch" class="switch" :aria-checked="notificationsEnabled" aria-labelledby="lbl-push" @click="toggleNotifications"></button>
         </div>
+        <p v-if="notificationsBlocked" class="row row-warning" role="alert">{{ t('pageNotifBlocked') }}</p>
         <div class="row">
           <span class="row-icon" aria-hidden="true"><Volume2 :size="18" /></span>
           <span class="row-text">
@@ -34,9 +48,9 @@
     </section>
 
     <!-- Aspect -->
-    <section class="settings-section" aria-labelledby="sec-appearance">
-      <h2 id="sec-appearance" class="section-label">{{ t('appearance') }}</h2>
-      <div class="settings-card">
+    <section class="pg-section" aria-labelledby="sec-appearance">
+      <h2 id="sec-appearance" class="pg-section-label">{{ t('appearance') }}</h2>
+      <div class="settings-card pg-card">
         <div class="row row--stacked">
           <span class="row-title">{{ t('darkMode') }}</span>
           <div class="segmented" role="radiogroup" :aria-label="t('darkMode')">
@@ -71,9 +85,9 @@
     </section>
 
     <!-- Cont și statistici -->
-    <section class="settings-section" aria-labelledby="sec-account">
-      <h2 id="sec-account" class="section-label">{{ t('account') }}</h2>
-      <div class="settings-card">
+    <section class="pg-section" aria-labelledby="sec-account">
+      <h2 id="sec-account" class="pg-section-label">{{ t('account') }}</h2>
+      <div class="settings-card pg-card">
         <router-link to="/statistics" class="row row--link">
           <span class="row-icon" aria-hidden="true"><BarChart3 :size="18" /></span>
           <span class="row-text">
@@ -91,18 +105,13 @@
           <span class="row-icon" aria-hidden="true"><LogOut :size="18" /></span>
           <span class="row-text"><span class="row-title">{{ t('logout') }}</span></span>
         </button>
-        <router-link v-else to="/login" class="row row--link">
-          <span class="row-icon" aria-hidden="true"><LogIn :size="18" /></span>
-          <span class="row-text"><span class="row-title">{{ t('loginButton') }}</span></span>
-          <ChevronRight :size="18" class="chevron" aria-hidden="true" />
-        </router-link>
       </div>
     </section>
 
     <!-- Informații -->
-    <section class="settings-section" aria-labelledby="sec-info">
-      <h2 id="sec-info" class="section-label">{{ t('information') }}</h2>
-      <div class="settings-card">
+    <section class="pg-section" aria-labelledby="sec-info">
+      <h2 id="sec-info" class="pg-section-label">{{ t('information') }}</h2>
+      <div class="settings-card pg-card">
         <button type="button" class="row row--link" @click="showTutorial">
           <span class="row-icon" aria-hidden="true"><GraduationCap :size="18" /></span>
           <span class="row-text">
@@ -136,8 +145,9 @@ import { useLanguage, type Language } from '@/composables/useLanguage'
 import { useOnboarding } from '@/composables/useOnboarding'
 import { authService } from '@/services/adminService'
 import {
-  BarChart3, Bell, ChevronRight, GraduationCap, Info, LogIn, LogOut, Monitor, Moon, ShieldCheck, Sun, Tag, Vibrate, Volume2
+  BarChart3, Bell, ChevronRight, GraduationCap, Info, LogOut, Monitor, Moon, Settings as SettingsIcon, ShieldCheck, Sun, Tag, UserRound, Vibrate, Volume2
 } from 'lucide-vue-next'
+import PageHeader from '@/components/page/PageHeader.vue'
 
 const router = useRouter()
 const { startOnboarding } = useOnboarding()
@@ -151,6 +161,7 @@ const { isDarkMode, toggleDarkMode } = useDarkMode()
 const { currentLanguage, setLanguage, t } = useLanguage()
 
 const notificationsEnabled = ref(false)
+const notificationsBlocked = ref(false)
 const soundEnabled = ref(true)
 const hapticsEnabled = ref(false)
 
@@ -188,14 +199,25 @@ const getLanguageDisplay = (language: Language) => {
 
 const toggleNotifications = () => {
   notificationsEnabled.value = !notificationsEnabled.value
+  notificationsBlocked.value = false
   if (notificationsEnabled.value && 'Notification' in window) {
     Notification.requestPermission().then(permission => {
       notificationsEnabled.value = permission === 'granted'
+      notificationsBlocked.value = permission === 'denied'
     })
   }
 }
 
 const isLoggedIn = ref(authService.isAuthenticated())
+
+const readUser = () => {
+  try {
+    return authService.getUser()
+  } catch {
+    return null
+  }
+}
+const user = ref(readUser())
 
 const handleLogout = () => {
   authService.logout()
@@ -205,39 +227,68 @@ const handleLogout = () => {
 </script>
 
 <style scoped>
-.settings-page {
+.profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+}
+
+.profile-avatar {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: var(--fw-heavy);
+}
+
+.profile-text {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 20px 16px 32px;
 }
 
-.page-subtitle {
-  margin-top: 4px;
-}
-
-.settings-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.section-label {
-  margin: 0;
-  font-family: var(--font-sans);
-  font-size: 13px;
+.profile-name {
+  font-size: 17px;
   font-weight: var(--fw-bold);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.profile-desc {
+  font-size: 13px;
   color: var(--text-secondary);
+}
+
+.profile-actions {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.profile-actions .btn {
+  flex: 1;
 }
 
 .settings-card {
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-lg);
-  background: var(--bg-primary);
-  overflow: hidden;
+}
+
+.row-warning {
+  margin: 0;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
 }
 
 .row {

@@ -24,7 +24,7 @@
       </div>
 
       <span class="board-eyebrow">{{ t('stationLabel') }}</span>
-      <h1 class="board-title">{{ station?.name || t('stationLoading') }}</h1>
+      <h1 class="board-title">{{ station?.name || (loading ? t('stationLoading') : t('stationLabel')) }}</h1>
       <span v-if="stationLines.length" class="board-sub">{{ t('linesCount', '', { n: stationLines.length }) }}</span>
 
       <div v-if="stationLines.length > 1" class="line-filter" role="group" :aria-label="t('routesPassing')">
@@ -41,18 +41,29 @@
     </header>
 
     <Transition name="fade">
-      <div v-if="notificationMessage" class="notification-feedback" :class="notificationMessageType" role="status">
-        {{ notificationMessage }}
-      </div>
+      <p
+        v-if="notificationMessage"
+        class="pg-notice feedback"
+        :class="`pg-notice--${notificationMessageType}`"
+        :role="notificationMessageType === 'error' ? 'alert' : 'status'"
+      >{{ notificationMessage }}</p>
     </Transition>
 
-    <div v-if="loading" class="loading-state" aria-busy="true">
-      <div v-for="i in 4" :key="i" class="skeleton" style="height: 60px"></div>
+    <div v-if="loading" class="state-area">
+      <PageSkeleton :rows="[68, 68, 68, 68]" />
     </div>
 
-    <div v-else-if="error" class="error-state" role="alert">
-      <p>{{ error }}</p>
-      <button type="button" @click="loadStationData" class="btn btn-secondary">{{ t('retry') }}</button>
+    <div v-else-if="error" class="state-area">
+      <PageState
+        variant="error"
+        :icon="errorKind === 'notFound' ? MapPinOff : WifiOff"
+        :title="errorKind === 'notFound' ? t('stationNotFound') : t('stationLoadError')"
+        :message="errorKind === 'notFound' ? undefined : error"
+        :retry="errorKind !== 'notFound'"
+        @retry="loadStationData"
+      >
+        <RouterLink to="/" class="btn btn-secondary">{{ t('backToMap') }}</RouterLink>
+      </PageState>
     </div>
 
     <section v-else class="departures-section" :aria-label="t('departuresTitle')">
@@ -61,10 +72,10 @@
         <span>{{ t('departsColumn') }}</span>
       </div>
 
-      <p v-if="visibleETAs.length === 0" class="empty-state">{{ t('noBusesNextHour') }}</p>
+      <PageState v-if="visibleETAs.length === 0" :icon="BusFront" :title="t('noBusesNextHour')" />
 
       <ul v-else class="departures">
-        <li v-for="eta in visibleETAs" :key="`${eta.routeNumber}-${eta.arrivalTime}`" class="departure">
+        <li v-for="eta in visibleETAs" :key="`${eta.routeNumber}-${eta.arrivalTime}`" class="departure pg-card">
           <span class="line-pill line-pill--lg" :style="{ background: eta.color }">{{ eta.routeNumber }}</span>
           <span class="departure-info">
             <span class="departure-dest">{{ eta.direction }}</span>
@@ -81,12 +92,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import apiService, { type Station, type Route, type StationScheduleEntry } from '@/services/apiService'
 import { useFavorites } from '@/composables/useFavorites'
 import { enableNotifications as enableNotificationsComposable, disableNotifications } from '@/composables/useNotifications'
-import { ArrowLeft, Bell, BellRing, Star } from 'lucide-vue-next'
+import { ArrowLeft, Bell, BellRing, BusFront, MapPinOff, Star, WifiOff } from 'lucide-vue-next'
+import PageSkeleton from '@/components/page/PageSkeleton.vue'
+import PageState from '@/components/page/PageState.vue'
+import { apiErrorMessageKey } from '@/utils/apiErrors'
+import { localeFor } from '@/utils/locale'
 import { authService } from '@/services/adminService'
 import { useLanguage } from '@/composables/useLanguage'
 
@@ -102,7 +117,7 @@ interface LiveETA {
 const route = useRoute()
 const router = useRouter()
 const { addFavorite } = useFavorites()
-const { t } = useLanguage()
+const { t, currentLanguage } = useLanguage()
 
 const stationId = computed(() => parseInt(route.params.id as string))
 const station = ref<Station | null>(null)
@@ -124,6 +139,7 @@ const visibleETAs = computed(() =>
   selectedLine.value ? liveETAs.value.filter(eta => eta.routeNumber === selectedLine.value) : liveETAs.value
 )
 const error = ref<string | null>(null)
+const errorKind = ref<'notFound' | 'failed'>('failed')
 
 let countdownInterval: number | null = null
 let scheduleRebuildInterval: number | null = null
@@ -135,31 +151,52 @@ const notificationMessage = ref('')
 const notificationMessageType = ref<'success' | 'error' | 'info'>('info')
 
 const loadStationData = async () => {
+  const id = stationId.value
   loading.value = true
   error.value = null
-  
+
   try {
     // Load station details
-    station.value = await apiService.getStation(stationId.value)
-    
+    const details = await apiService.getStation(id)
     // Load routes passing through this station directly from DB
-    routes.value = await apiService.getStationRoutes(stationId.value)
-    
+    const stationRoutes = await apiService.getStationRoutes(id)
     // Load real schedule from DB and build upcoming ETAs
-    loadedSchedule = await apiService.getStationSchedule(stationId.value)
+    const schedule = await apiService.getStationSchedule(id)
+    // Utilizatorul a trecut între timp la altă stație
+    if (id !== stationId.value) return
+
+    station.value = details
+    routes.value = stationRoutes
+    loadedSchedule = schedule
     buildETAsFromSchedule(loadedSchedule)
-    
   } catch (err: any) {
+    if (id !== stationId.value) return
     if (err?.response?.status === 404) {
+      errorKind.value = 'notFound'
       error.value = t('stationNotFound')
     } else {
       console.error('Error loading station data:', err)
-      error.value = t('stationLoadError')
+      errorKind.value = 'failed'
+      error.value = t(apiErrorMessageKey(err) ?? 'pageErrGeneric')
     }
   } finally {
-    loading.value = false
+    if (id === stationId.value) loading.value = false
   }
 }
+
+// Aceeași componentă e refolosită la trecerea de la o stație la alta
+watch(() => route.params.id, id => {
+  if (!id) return
+  station.value = null
+  routes.value = []
+  liveETAs.value = []
+  allScheduleLines.value = []
+  loadedSchedule = []
+  selectedLine.value = null
+  favoriteAdded.value = false
+  notificationMessage.value = ''
+  loadStationData()
+})
 
 const buildETAsFromSchedule = (schedule: StationScheduleEntry[]) => {
   allScheduleLines.value = [...new Set(schedule.map(entry => entry.routeNumber))]
@@ -210,7 +247,7 @@ const formatCountdown = (seconds: number): string => {
 }
 
 const formatClock = (timestamp: number): string =>
-  new Date(timestamp).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })
+  new Date(timestamp).toLocaleTimeString(localeFor(currentLanguage.value), { hour: '2-digit', minute: '2-digit' })
 
 const goBack = () => {
   router.back()
@@ -240,6 +277,8 @@ const addToFavorites = async () => {
   if (added) {
     favoriteAdded.value = true
     showMessage(t('stationAddedFavorite'), 'success')
+  } else {
+    showMessage(t('pageFavSaveError'), 'error')
   }
 }
 
@@ -340,6 +379,12 @@ onUnmounted(() => {
   color: #16181d;
 }
 
+.board-btn:focus-visible,
+.line-filter button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px #fff;
+}
+
 .board-btn:disabled {
   opacity: 0.5;
 }
@@ -398,29 +443,12 @@ onUnmounted(() => {
   color: #16181d;
 }
 
-.notification-feedback {
+.feedback {
   margin: 12px 16px 0;
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: var(--fw-semibold);
 }
 
-.notification-feedback.success { background: var(--color-success-soft); color: var(--color-success); }
-.notification-feedback.error { background: var(--color-danger-soft); color: var(--color-danger); }
-.notification-feedback.info { background: var(--bg-tertiary); color: var(--text-primary); }
-
-.loading-state,
-.error-state {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.state-area {
   padding: 16px;
-}
-
-.error-state {
-  align-items: flex-start;
-  color: var(--color-danger);
 }
 
 .departures-section {
@@ -440,12 +468,6 @@ onUnmounted(() => {
   color: var(--text-secondary);
 }
 
-.empty-state {
-  margin: 0;
-  padding: 24px 8px;
-  color: var(--text-secondary);
-}
-
 .departures {
   list-style: none;
   margin: 0;
@@ -460,8 +482,11 @@ onUnmounted(() => {
   align-items: center;
   gap: 12px;
   padding: 12px;
-  border-radius: var(--radius-lg);
-  background: var(--bg-primary);
+}
+
+.departure:first-child {
+  border: 2px solid var(--text-primary);
+  padding: 11px;
 }
 
 .departure-info {
