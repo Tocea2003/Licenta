@@ -12,7 +12,7 @@ vi.mock('@/services/apiService', () => ({
     calculateRouteAlternatives: vi.fn()
   }
 }))
-vi.mock('@/stores/liveBuses', () => ({ useLiveBusesStore: () => ({ source: null }) }))
+vi.mock('@/stores/liveBuses', () => ({ useLiveBusesStore: () => ({ source: null, buses: [] }) }))
 
 const stations = [
   { id: 1, name: 'Gara', latitude: 45.8, longitude: 24.16 },

@@ -8,7 +8,7 @@
         <span class="brand-name">Tursib</span>
         <span class="brand-sub">Sibiu</span>
       </span>
-      <span class="live-badge" :title="liveSourceLabel">{{ t('live') }}</span>
+      <span v-if="liveBusesStore.buses.length" class="live-badge" :title="liveSourceLabel">{{ t('live') }}</span>
       <button type="button" class="icon-btn close-panel" :aria-label="t('planClosePanel')" @click="emit('close')">
         <X :size="20" aria-hidden="true" />
       </button>
