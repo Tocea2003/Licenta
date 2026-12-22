@@ -152,4 +152,89 @@ public class HeadwayCalculatorTests
         var odd = Match(net, "odd", "ODD", 100);
         Assert.Null(CanonicalMapper.Progress(odd, net));
     }
+
+    [Fact]
+    public void CoLocatedVehicles_FormAPairAndTheVehicleBehindPairsWithTheLastOfThem()
+    {
+        var net = Street().Build();
+        // Same canonical distance, ids chosen so the tie-break (ordinal id) is observable.
+        var v = new[]
+        {
+            Vehicle(net, "bus-b", "T1", 1300),
+            Vehicle(net, "bus-a", "T2", 1300),
+            Vehicle(net, "bus-c", "T3", 900)
+        };
+
+        var samples = HeadwayCalculator.Compute(v, _ => null, net, Now);
+
+        Assert.Equal(2, samples.Count);
+        Assert.Equal(("bus-a", "bus-b", 0.0), (samples[0].LeaderVehicleId, samples[0].FollowerVehicleId, samples[0].DistanceHeadwayM));
+        Assert.Equal(("bus-b", "bus-c", 400.0), (samples[1].LeaderVehicleId, samples[1].FollowerVehicleId, samples[1].DistanceHeadwayM));
+        Assert.Equal(BunchingSeverity.Bunched, BunchingDetector.Classify(samples[0], new BunchingOptions()));
+    }
+
+    [Fact]
+    public void TheTieOrderDoesNotDependOnTheInputOrder()
+    {
+        var net = Street().Build();
+        var a = Vehicle(net, "bus-a", "T1", 1300);
+        var b = Vehicle(net, "bus-b", "T2", 1300);
+        var c = Vehicle(net, "bus-c", "T3", 900);
+
+        foreach (var order in new[] { new[] { a, b, c }, new[] { c, b, a }, new[] { b, c, a }, new[] { b, a, c } })
+        {
+            var samples = HeadwayCalculator.Compute(order, _ => null, net, Now);
+            Assert.Equal(["bus-a>bus-b", "bus-b>bus-c"], samples.Select(s => $"{s.LeaderVehicleId}>{s.FollowerVehicleId}"));
+        }
+    }
+
+    [Fact]
+    public void ThreeVehiclesOnOneSpot_GiveTwoZeroDistancePairs()
+    {
+        var net = Street().Build();
+        var v = new[]
+        {
+            Vehicle(net, "z", "T1", 1300), Vehicle(net, "x", "T2", 1300), Vehicle(net, "y", "T3", 1300)
+        };
+
+        var samples = HeadwayCalculator.Compute(v, _ => null, net, Now);
+
+        Assert.Equal(["x>y", "y>z"], samples.Select(s => $"{s.LeaderVehicleId}>{s.FollowerVehicleId}"));
+        Assert.All(samples, s =>
+        {
+            Assert.Equal(0, s.DistanceHeadwayM);
+            Assert.Equal(BunchingSeverity.Bunched, BunchingDetector.Classify(s, new BunchingOptions()));
+        });
+    }
+
+    [Fact]
+    public void ACoLocatedPairIsOneEpisode_EvenWhenTheTieOrderFlips()
+    {
+        var net = Street().Build();
+        var detector = new BunchingDetector(new BunchingOptions());
+        var a = Vehicle(net, "bus-a", "T1", 1300);
+        var b = Vehicle(net, "bus-b", "T2", 1300);
+        var bAhead = Vehicle(net, "bus-b", "T2", 1310);   // the follower overtakes by 10 m
+
+        detector.Evaluate(HeadwayCalculator.Compute([a, b], _ => null, net, Now), Now);
+        var opened = Assert.Single(detector.Evaluate(HeadwayCalculator.Compute([a, b], _ => null, net, Now + 10), Now + 10));
+
+        // bus-b now leads: the sample's leader/follower swap, but it is still the same unordered pair.
+        var swapped = HeadwayCalculator.Compute([a, bAhead], _ => null, net, Now + 20);
+        Assert.Equal(("bus-b", "bus-a", 10.0), (swapped[0].LeaderVehicleId, swapped[0].FollowerVehicleId, swapped[0].DistanceHeadwayM));
+        Assert.Empty(detector.Evaluate(swapped, Now + 20));
+        Assert.Equal(1, detector.OpenCount);
+        Assert.Null(opened.EndedAt);
+    }
+
+    [Fact]
+    public void AFollowerThatOvertakes_SwapsLeaderAndFollower()
+    {
+        var net = Street().Build();
+        var before = HeadwayCalculator.Compute([Vehicle(net, "lead", "T1", 1500), Vehicle(net, "tail", "T2", 1200)], _ => null, net, Now);
+        var after = HeadwayCalculator.Compute([Vehicle(net, "lead", "T1", 1500), Vehicle(net, "tail", "T2", 1600)], _ => null, net, Now);
+
+        Assert.Equal(("lead", "tail", 300.0), (before[0].LeaderVehicleId, before[0].FollowerVehicleId, before[0].DistanceHeadwayM));
+        Assert.Equal(("tail", "lead", 100.0), (after[0].LeaderVehicleId, after[0].FollowerVehicleId, after[0].DistanceHeadwayM));
+    }
 }

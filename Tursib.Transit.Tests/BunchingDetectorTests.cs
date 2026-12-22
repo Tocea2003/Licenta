@@ -126,4 +126,23 @@ public class BunchingDetectorTests
         Assert.Equal(80, opened.MinDistanceM, 6);
         Assert.Equal(BunchingSeverity.Bunched, opened.MaxSeverity);
     }
+
+    [Fact]
+    public void CloseAll_ClosesEveryOpenEpisode_AndForgetsThem()
+    {
+        var d = new BunchingDetector(Opt);
+        d.Evaluate([Sample(0.2), Sample(0.2, leader: "c", follower: "d")], 100);
+        d.Evaluate([Sample(0.2), Sample(0.2, leader: "c", follower: "d")], 110);
+        // A pair that is only pending (one bad evaluation) has no episode to close.
+        d.Evaluate([Sample(0.2), Sample(0.2, leader: "c", follower: "d"), Sample(0.2, leader: "e", follower: "f")], 120);
+        Assert.Equal(2, d.OpenCount);
+
+        var closed = d.CloseAll(200);
+
+        Assert.Equal(2, closed.Count);
+        Assert.All(closed, e => Assert.Equal(200, e.EndedAt));
+        Assert.All(closed, e => Assert.Equal(100, e.StartedAt));
+        Assert.Equal(0, d.OpenCount);
+        Assert.Empty(d.CloseAll(300));
+    }
 }

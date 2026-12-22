@@ -109,6 +109,26 @@ public sealed class TwinService : BackgroundService
         }
     }
 
+    /// <summary>
+    /// Graceful shutdown: once the evaluation loop has ended, closes the episodes still open (in the
+    /// detector and so in the database) instead of leaving them open forever. Best effort, bounded.
+    /// </summary>
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+        try
+        {
+            var closed = _bunching.CloseAll(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            foreach (var episode in closed)
+                await _recorder.SaveAsync(episode, cts.Token);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Closing open bunching episodes on shutdown failed");
+        }
+    }
+
     private void Process(VehiclePosition position, TransitNetwork? network)
     {
         if (network is null)

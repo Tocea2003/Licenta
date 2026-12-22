@@ -38,6 +38,7 @@ public static class EventPipelineExtensions
             services.Configure<TwinOptions>(twinSection);
             services.AddSingleton<TwinQueue>();
             services.AddSingleton<BunchingRecorder>();
+            services.AddHostedService<BunchingReconciliationService>();   // before the twin: closes rows a previous run left open
             services.AddHostedService<TwinService>();
         }
         return true;

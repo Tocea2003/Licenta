@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tursib.Transit.Headways;
 using TursibBackend.Data;
@@ -329,5 +330,269 @@ public class HeadwaysDisabledTests : IClassFixture<AuthWebAppFactory>
         Assert.Null(body.Stats.MeanHeadwaySec);
         Assert.Null(body.Stats.Cv);
         Assert.Null(body.Stats.MeanWaitSec);
+    }
+}
+
+public class BunchingOrphanReconciliationTests
+{
+    private static readonly DateTimeOffset Boot = DateTimeOffset.FromUnixTimeSeconds(1_800_001_000);
+
+    private static (BunchingRecorder Recorder, IServiceProvider Services) Create()
+    {
+        var services = new ServiceCollection();
+        var name = Guid.NewGuid().ToString();
+        services.AddDbContext<ApplicationDbContext>(o => o.UseInMemoryDatabase(name));
+        var sp = services.BuildServiceProvider();
+        return (new BunchingRecorder(sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<BunchingRecorder>.Instance), sp);
+    }
+
+    private static BunchingEvent Row(DateTimeOffset start, DateTimeOffset? end = null, string leader = "lead", string follower = "tail") => new()
+    {
+        Id = Guid.NewGuid(), RouteId = 7, DirectionId = 0, LeaderVehicleId = leader, FollowerVehicleId = follower,
+        StartedAt = start.UtcDateTime, EndedAt = end?.UtcDateTime, MinRatio = 0.2, MinDistanceM = 50, MaxSeverity = "bunched"
+    };
+
+    private static VehiclePositionRecord Position(string vehicle, DateTimeOffset at) => new()
+    {
+        VehicleId = vehicle, RouteId = 7, RecordedAt = at.UtcDateTime
+    };
+
+    private static async Task<List<BunchingEvent>> Rows(IServiceProvider sp)
+    {
+        using var scope = sp.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().BunchingEvents.AsNoTracking().OrderBy(b => b.StartedAt).ToListAsync();
+    }
+
+    [Fact]
+    public async Task OpenRow_IsClosedAtTheLastSampledPositionOfEitherVehicle()
+    {
+        var (recorder, sp) = Create();
+        var start = Boot.AddMinutes(-30);
+        var open = Row(start);
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.BunchingEvents.Add(open);
+            db.VehiclePositionHistory.AddRange(
+                Position("lead", start.AddMinutes(-5)),     // before the episode: not evidence
+                Position("lead", start.AddMinutes(4)),
+                Position("tail", start.AddMinutes(9)),      // the latest sample of either vehicle
+                Position("other", start.AddMinutes(20)),    // another vehicle: not evidence
+                Position("tail", Boot.AddMinutes(5)));      // after boot: not evidence
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(1, await recorder.CloseOrphansAsync(Boot));
+
+        var row = Assert.Single(await Rows(sp));
+        Assert.Equal(start.AddMinutes(9).UtcDateTime, row.EndedAt);
+    }
+
+    [Fact]
+    public async Task OpenRowWithoutAnyEvidence_IsClosedAtItsStart()
+    {
+        var (recorder, sp) = Create();
+        var start = Boot.AddMinutes(-30);
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.BunchingEvents.Add(Row(start));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(1, await recorder.CloseOrphansAsync(Boot));
+        Assert.Equal(start.UtcDateTime, Assert.Single(await Rows(sp)).EndedAt);
+    }
+
+    [Fact]
+    public async Task ClosedRows_AndRowsThatStartedAfterBoot_AreUntouched()
+    {
+        var (recorder, sp) = Create();
+        var closedEnd = Boot.AddMinutes(-20);
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.BunchingEvents.Add(Row(Boot.AddMinutes(-40), closedEnd));
+            db.BunchingEvents.Add(Row(Boot.AddSeconds(30)));          // opened by this run, after boot
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(0, await recorder.CloseOrphansAsync(Boot));
+
+        var rows = await Rows(sp);
+        Assert.Equal(closedEnd.UtcDateTime, rows[0].EndedAt);
+        Assert.Null(rows[1].EndedAt);
+    }
+
+    [Fact]
+    public async Task ADatabaseFailure_IsSwallowed()
+    {
+        var sp = new ServiceCollection().BuildServiceProvider();   // no DbContext: resolving it throws
+        var recorder = new BunchingRecorder(sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<BunchingRecorder>.Instance);
+
+        Assert.Equal(0, await recorder.CloseOrphansAsync(Boot));
+    }
+
+    private sealed class HangingRecorder : BunchingRecorder
+    {
+        public HangingRecorder() : base(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<BunchingRecorder>.Instance) { }
+
+        public override async Task<int> CloseOrphansAsync(DateTimeOffset bootedAt, CancellationToken ct = default)
+        {
+            await Task.Delay(Timeout.Infinite, ct);   // an unreachable database
+            return 0;
+        }
+    }
+
+    [Fact]
+    public async Task StartupReconciliation_IsBoundedInTime_WhenTheDatabaseHangs()
+    {
+        var service = new BunchingReconciliationService(new HangingRecorder(), NullLogger<BunchingReconciliationService>.Instance)
+        {
+            Timeout = TimeSpan.FromMilliseconds(200)
+        };
+
+        var started = DateTime.UtcNow;
+        await service.StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));   // returns, does not throw
+
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(3));
+        Assert.Equal(TimeSpan.FromSeconds(10), BunchingReconciliationService.DefaultTimeout);
+    }
+
+    [Fact]
+    public async Task StartupReconciliation_StillHonoursHostShutdown()
+    {
+        var service = new BunchingReconciliationService(new HangingRecorder(), NullLogger<BunchingReconciliationService>.Instance);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StartAsync(cts.Token));
+    }
+
+    [Fact]
+    public void ReconciliationService_IsNotRegistered_WhenThePipelineIsOff()
+    {
+        using var factory = new AuthWebAppFactory();   // no Kafka: no pipeline, no twin
+        Assert.DoesNotContain(factory.Services.GetServices<IHostedService>(), s => s is BunchingReconciliationService or TwinService);
+    }
+
+    [Fact]
+    public void ReconciliationService_IsRegisteredBeforeTheTwin_WhenTheTwinIsOn()
+    {
+        using var factory = new TwinWebAppFactory();
+        var hosted = factory.Services.GetServices<IHostedService>().ToList();
+        var recon = hosted.FindIndex(s => s is BunchingReconciliationService);
+        var twin = hosted.FindIndex(s => s is TwinService);
+        Assert.True(recon >= 0 && twin > recon);
+    }
+}
+
+public class BunchingNoTwinFactory : EventPipelineWebAppFactory
+{
+    protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Twin:Enabled", "false");
+    }
+}
+
+public class BunchingNoTwinTests
+{
+    [Fact]
+    public void ReconciliationService_IsNotRegistered_WhenTheTwinIsDisabled()
+    {
+        using var factory = new BunchingNoTwinFactory();
+        Assert.DoesNotContain(factory.Services.GetServices<IHostedService>(), s => s is BunchingReconciliationService or TwinService);
+    }
+}
+
+/// <summary>Graceful shutdown closes the episodes the detector still holds open, in the database too.</summary>
+public class BunchingShutdownTests : IClassFixture<BunchingWebAppFactory>
+{
+    private readonly BunchingWebAppFactory _factory;
+
+    public BunchingShutdownTests(BunchingWebAppFactory factory)
+    {
+        _factory = factory;
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        TwinTestHelper.SeedAlwaysOn(db);
+        BunchingTestHelper.SeedSecondTrip(db);
+        factory.Services.GetRequiredService<ReferenceDataCache>().Invalidate();
+    }
+
+    [Fact]
+    public async Task StopAsync_ClosesAnOpenEpisode()
+    {
+        var queue = _factory.Services.GetRequiredService<TwinQueue>();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        queue.TryEnqueue(new ContractPosition { VehicleId = "route_7_bus_0", RouteId = 7, DirectionId = 0, TripId = "TWIN",
+            Latitude = 45.7655, Longitude = 24.130, Speed = 20, Heading = 0, Timestamp = now });
+        queue.TryEnqueue(new ContractPosition { VehicleId = "route_7_bus_1", RouteId = 7, DirectionId = 0, TripId = "TWIN2",
+            Latitude = 45.7650, Longitude = 24.130, Speed = 20, Heading = 0, Timestamp = now });
+
+        BunchingEvent? row = null;
+        for (var i = 0; i < 100 && row is null; i++)
+        {
+            using var scope = _factory.Services.CreateScope();
+            row = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().BunchingEvents.AsNoTracking().FirstOrDefaultAsync();
+            if (row is null) await Task.Delay(250);
+        }
+        Assert.NotNull(row);
+        Assert.Null(row!.EndedAt);
+
+        var twin = _factory.Services.GetServices<IHostedService>().OfType<TwinService>().Single();
+        await twin.StopAsync(CancellationToken.None);
+
+        using var scope2 = _factory.Services.CreateScope();
+        var closed = await scope2.ServiceProvider.GetRequiredService<ApplicationDbContext>().BunchingEvents.AsNoTracking().SingleAsync(b => b.Id == row.Id);
+        Assert.NotNull(closed.EndedAt);
+        Assert.True(closed.EndedAt >= closed.StartedAt);
+    }
+}
+
+/// <summary>End to end with the real matcher: two buses on exactly the same spot plus one behind give two headway rows.</summary>
+public class CoLocatedVehiclesPipelineTests : IClassFixture<BunchingWebAppFactory>
+{
+    private readonly BunchingWebAppFactory _factory;
+
+    public CoLocatedVehiclesPipelineTests(BunchingWebAppFactory factory)
+    {
+        _factory = factory;
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        TwinTestHelper.SeedAlwaysOn(db);
+        BunchingTestHelper.SeedSecondTrip(db);
+        factory.Services.GetRequiredService<ReferenceDataCache>().Invalidate();
+    }
+
+    [Fact]
+    public async Task TwoBusesOnTheSameSpotAndOneBehind_GiveTwoSamples_TheFirstAtZeroMetres()
+    {
+        var queue = _factory.Services.GetRequiredService<TwinQueue>();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        ContractPosition At(string id, string trip, double lat) => new()
+        {
+            VehicleId = id, RouteId = 7, DirectionId = 0, TripId = trip,
+            Latitude = lat, Longitude = 24.130, Speed = 0, Heading = 0, Timestamp = now
+        };
+        queue.TryEnqueue(At("route_7_bus_1", "TWIN2", 45.7700));
+        queue.TryEnqueue(At("route_7_bus_0", "TWIN", 45.7700));      // identical position
+        queue.TryEnqueue(At("route_7_bus_2", "TWIN", 45.7670));
+
+        RouteHeadwaysDto? headways = null;
+        for (var i = 0; i < 40; i++)
+        {
+            headways = await _factory.CreateClient().GetFromJsonAsync<RouteHeadwaysDto>("/api/twin/routes/7/headways?directionId=0");
+            if (headways!.Samples.Count >= 2) break;
+            await Task.Delay(250);
+        }
+
+        Assert.NotNull(headways);
+        Assert.Equal(2, headways!.Samples.Count);
+        Assert.Equal(("route_7_bus_0", "route_7_bus_1", 0.0), (headways.Samples[0].LeaderVehicleId, headways.Samples[0].FollowerVehicleId, headways.Samples[0].DistanceHeadwayM));
+        Assert.Equal("bunched", headways.Samples[0].Severity);
+        Assert.Equal("route_7_bus_1", headways.Samples[1].LeaderVehicleId);
+        Assert.Equal("route_7_bus_2", headways.Samples[1].FollowerVehicleId);
     }
 }
