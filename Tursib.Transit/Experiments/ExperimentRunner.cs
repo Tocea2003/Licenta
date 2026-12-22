@@ -65,15 +65,49 @@ public static class ExperimentRunner
                     MeanCi.FromSamples(runs.Select((m, i) => f(m) - f(baseline[i])).ToList());
                 paired = new PairedDifference(policies[0].Name,
                     Diff(m => m.HeadwayCv), Diff(m => m.MeanWaitSec), Diff(m => m.ExcessWaitSec),
-                    Diff(m => m.BunchingEpisodes), Diff(m => m.MeanHoldSec), Diff(m => m.MeanTripTimeSec));
+                    Diff(m => m.BunchingEpisodes), Diff(m => m.MeanHoldSec), Diff(m => m.MeanTripTimeSec),
+                    Diff(m => m.HeadwayDeviation));
             }
 
             MeanCi Ci(Func<ExperimentMetrics, double> f) => MeanCi.FromSamples(runs.Select(f).ToList());
             summaries.Add(new PolicySummary(policies[p].Name, seeds,
                 Ci(m => m.HeadwayCv), Ci(m => m.MeanWaitSec), Ci(m => m.ExcessWaitSec),
                 Ci(m => m.BunchingEpisodes), Ci(m => m.MeanHoldSec), Ci(m => m.MeanTripTimeSec),
+                Ci(m => m.HeadwayDeviation),
                 runs, paired));
         }
         return summaries;
+    }
+
+    /// <summary>
+    /// Why each perturbation of <paramref name="sc"/> that would have no effect has none (unknown
+    /// trip, trip outside the route/direction/window, stop the delay cannot apply to). The engine
+    /// skips those silently, which would report an unperturbed run as a perturbed one.
+    /// </summary>
+    public static IReadOnlyList<string> IneffectivePerturbations(TransitNetwork net, SimulationScenario sc)
+    {
+        ArgumentNullException.ThrowIfNull(net);
+        ArgumentNullException.ThrowIfNull(sc);
+
+        var problems = new List<string>();
+        foreach (var p in sc.Perturbations)
+        {
+            var (tripId, shift) = p switch
+            {
+                DelayInjection d => (d.TripId, 0),
+                CancelTrip c => (c.TripId, 0),
+                ExtraTrip e => (e.TemplateTripId, e.ShiftSec),
+                _ => throw new ArgumentException($"Unknown perturbation {p}.", nameof(sc)),
+            };
+            if (!net.Trips.TryGetValue(tripId, out var trip))
+                problems.Add($"trip '{tripId}' is not in the network");
+            else if (!sc.RouteIds.Contains(trip.RouteId)
+                     || (sc.DirectionId is int dir && trip.DirectionId != dir)
+                     || trip.StartSec + shift < sc.StartSec || trip.StartSec + shift > sc.EndSec)
+                problems.Add($"trip '{tripId}' is outside the simulated route, direction or time window");
+            else if (p is DelayInjection delay && (delay.StopIndex < 0 || delay.StopIndex >= trip.DepSec.Length - 1))
+                problems.Add($"trip '{tripId}' does not depart from stop index {delay.StopIndex} (0..{trip.DepSec.Length - 2})");
+        }
+        return problems;
     }
 }

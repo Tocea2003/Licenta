@@ -53,6 +53,10 @@ public sealed class ScheduleReference
         return stopIndex >= 0 && stopIndex < trip.DepSec.Length ? trip.DepSec[stopIndex] : null;
     }
 
+    /// <summary>Scheduled first departure to scheduled last arrival of a trip, if known.</summary>
+    public double? ScheduledDurationSec(string tripId) =>
+        _trips is not null && _trips.TryGetValue(tripId, out var trip) ? trip.EndSec - trip.StartSec : null;
+
     private static double MedianGap(IEnumerable<double> starts)
     {
         var sorted = starts.Order().ToList();

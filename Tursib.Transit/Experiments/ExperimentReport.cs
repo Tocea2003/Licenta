@@ -49,12 +49,34 @@ public static class ExperimentReport
         return sb.ToString();
     }
 
+    /// <summary>
+    /// The timetable the run is measured against and the irregularity relative to it. Needed on a
+    /// real line, whose uneven timetable has a headway CV of its own that no policy should remove.
+    /// </summary>
+    public static string TimetableToMarkdown(IReadOnlyList<PolicySummary> summaries)
+    {
+        ArgumentNullException.ThrowIfNull(summaries);
+        var sb = new StringBuilder();
+        if (summaries.Count == 0) return "";
+
+        var timetable = summaries[0].PerSeed[0]; // the timetable does not depend on policy or seed
+        sb.AppendLine($"Orarul acelorași curse: CV headway {timetable.ScheduledHeadwayCv.ToString("0.000", Inv)}, "
+                      + $"așteptare medie {timetable.ScheduledWaitSec.ToString("0.0", Inv)} s, "
+                      + $"timp mediu de cursă {timetable.ScheduledTripTimeSec.ToString("0.0", Inv)} s.");
+        sb.AppendLine();
+        sb.AppendLine("| Politică | Abatere headway față de orar | Δ Abatere (pereche) |");
+        sb.AppendLine("|---|---:|---:|");
+        foreach (var s in summaries)
+            sb.AppendLine($"| {s.Policy} | {Cell(s.HeadwayDeviation, "0.000")} | {(s.PairedVsFirst is { } d ? Signed(d.HeadwayDeviation, "0.000") : "–")} |");
+        return sb.ToString();
+    }
+
     /// <summary>One row per (policy, seed) with the raw per-run metrics, invariant culture.</summary>
     public static string ToCsv(IReadOnlyList<PolicySummary> summaries)
     {
         ArgumentNullException.ThrowIfNull(summaries);
         var sb = new StringBuilder();
-        sb.AppendLine("policy,seed,headway_cv,mean_wait_s,excess_wait_s,bunching_episodes,mean_hold_s,mean_trip_time_s");
+        sb.AppendLine("policy,seed,headway_cv,mean_wait_s,excess_wait_s,bunching_episodes,mean_hold_s,mean_trip_time_s,headway_deviation");
         foreach (var s in summaries)
             foreach (var m in s.PerSeed)
                 sb.AppendLine(string.Join(',',
@@ -65,7 +87,8 @@ public static class ExperimentReport
                     m.ExcessWaitSec.ToString("R", Inv),
                     m.BunchingEpisodes.ToString(Inv),
                     m.MeanHoldSec.ToString("R", Inv),
-                    m.MeanTripTimeSec.ToString("R", Inv)));
+                    m.MeanTripTimeSec.ToString("R", Inv),
+                    m.HeadwayDeviation.ToString("R", Inv)));
         return sb.ToString();
     }
 }
