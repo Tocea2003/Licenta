@@ -1,3 +1,4 @@
+using TursibBackend.Services.Availability;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -175,7 +176,7 @@ namespace TursibBackend.Controllers
                     ExpiresAt = expiresAt
                 });
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!DatabaseErrors.IsUnavailable(ex))
             {
                 Console.WriteLine($"❌ Error in Google login: {ex.Message}");
                 Console.WriteLine($"❌ Stack trace: {ex.StackTrace}");

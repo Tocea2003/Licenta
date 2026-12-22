@@ -73,13 +73,17 @@ backend-ul e public, deci și `/metrics` este.
 ### Sănătate (backend)
 - `GET /health/live`: procesul răspunde. Nu verifică nimic altceva, ca o cădere a bazei de date să nu
   ducă la restarturi inutile.
-- `GET /health/ready`: **503** dacă baza de date nu răspunde (limită de 5 s). Cu Kafka configurat apare
+- `GET /health/ready`: **503** dacă baza de date nu răspunde (limită de 5 s) sau migrările nu sunt încă
+  aplicate. Cu Kafka configurat apare
   și `consumer`: `degraded`, dar tot **200**, cât timp consumatorul nu are partiții. Orarul și
   planificarea merg și fără Kafka, iar harta revine pe Firebase (ADR-002), deci pierderea broker-ului nu
   scoate API-ul din uz. Răspunsul conține doar stări, fără mesaje de eroare. Endpoint-ul interoghează
   baza de date, deci păstrează limita generală de cereri per IP.
-- Render folosește în continuare `/api/routes` (`render.yaml`), neschimbat. `/health` al ingestiei rămâne
-  la fel.
+- Render verifică `/health/live` (`render.yaml`). Înainte verifica `/api/routes`, care cere baza de date:
+  cu proiectul Supabase în pauză, orice deploy era marcat nesănătos. Prețul: și o migrare stricată apare
+  sănătoasă, deci după un deploy se verifică `/health/ready`. `/health` al ingestiei rămâne la fel.
+- API-ul pornește și fără bază de date: migrările și contul de admin se reîncearcă în fundal, iar cererile
+  `/api` primesc **503** (`error: database_unavailable`) până reușesc.
 
 ### Local
 ```bash

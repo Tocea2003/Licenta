@@ -1,13 +1,16 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using TursibBackend.Data;
+using TursibBackend.Services.Availability;
 
 namespace TursibBackend.Services.Observability;
 
-/// <summary>Unhealthy (503) when the database cannot be reached: no public endpoint works without it.</summary>
-public sealed class DatabaseHealthCheck(ApplicationDbContext db) : IHealthCheck
+/// <summary>Unhealthy (503) when the database cannot be reached or its migrations are not applied yet.</summary>
+public sealed class DatabaseHealthCheck(ApplicationDbContext db, DatabaseState state) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default) =>
-        await db.Database.CanConnectAsync(cancellationToken) ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
+        state.IsReady && await db.Database.CanConnectAsync(cancellationToken)
+            ? HealthCheckResult.Healthy()
+            : HealthCheckResult.Unhealthy();
 }
 
 /// <summary>Partitions currently assigned to the Kafka consumer; written by the consumer, read by the health check.</summary>
