@@ -17,3 +17,4 @@ Deciziile de arhitectură ale proiectului TURSIB Digital Twin, în formatul lui 
 | [009](009-headways-and-bunching.md) | Headway-uri și detecția bus bunching (perechi pe pattern-ul canonic, episoade cu histereză) | Acceptat |
 | [010](010-holding-control-and-experiments.md) | Politici de holding și experimente offline cu numere aleatoare comune | Acceptat |
 | [011](011-observability.md) | Observabilitate — metrici Prometheus (`/metrics`) și endpoint-uri de sănătate | Acceptat |
+| [012](012-load-and-resilience-testing.md) | Teste de încărcare și de toleranță la defecte (benchmark-uri cu `RUN_PERF=1`, defecte injectate în bucla twin-ului) | Acceptat |
