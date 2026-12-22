@@ -142,6 +142,9 @@ public sealed class TripMatcher
         ArgumentNullException.ThrowIfNull(obs);
         ArgumentNullException.ThrowIfNull(net);
 
+        // Not a place on the map: no match, and the vehicle's state stays as it was.
+        if (!double.IsFinite(obs.Position.Lat) || !double.IsFinite(obs.Position.Lon)) return null;
+
         var state = _states.TryGetValue(obs.VehicleId, out var existing) ? existing : _states[obs.VehicleId] = new VehState();
         var projCache = new Dictionary<string, ShapeProjection>(StringComparer.Ordinal);
 

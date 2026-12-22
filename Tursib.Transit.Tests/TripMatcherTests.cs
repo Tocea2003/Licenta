@@ -232,4 +232,26 @@ public class TripMatcherTests
         Assert.NotNull(matcher.Update(Obs("v1", 1, 0, null, 5000, 400, 0, 20, 672), net, 672)); // miss 2, kept
         Assert.Null(matcher.Update(Obs("v1", 1, 0, null, 5000, 400, 0, 20, 678), net, 678));     // miss 3, lost
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANonFinitePosition_IsNotMatched_AndDoesNotMoveTheVehicle(bool declared)
+    {
+        var net = Tursib.Transit.Experiments.SyntheticNetwork.Line(stops: 20);
+        var trip = net.Trips[Tursib.Transit.Experiments.SyntheticNetwork.TripIdAt(8 * 3600)];
+        var pattern = net.PatternOf(trip);
+        var matcher = new TripMatcher(new MatcherOptions());
+
+        TripMatch? Report(double distM, GeoPoint? position = null)
+        {
+            var sec = (int)trip.ScheduledSecAt(pattern, distM);
+            return matcher.Update(new VehicleObservation("bus", trip.RouteId, 0, declared ? trip.TripId : null,
+                position ?? net.ShapeOf(pattern).PointAt(distM), 0, 20, 1_800_000_000 + sec), net, sec);
+        }
+
+        Assert.Equal(trip.TripId, Report(5000)!.TripId);
+        Assert.Null(Report(5020, new GeoPoint(double.NaN, 24.15)));
+        Assert.Equal(5040, Report(5040)!.DistanceAlongM, 1.0);
+    }
 }

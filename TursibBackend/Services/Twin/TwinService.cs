@@ -26,6 +26,9 @@ public sealed class TwinService : BackgroundService
 {
     private static readonly TimeSpan PruneEvery = TimeSpan.FromSeconds(30);
 
+    /// <summary>A trip change that puts the vehicle further back than this (beyond GPS noise) is a new run.</summary>
+    private const double NewRunBackwardM = 150;
+
     private readonly TwinQueue _queue;
     private readonly NetworkState _state;
     private readonly TransitNetworkProvider _networks;
@@ -70,7 +73,9 @@ public sealed class TwinService : BackgroundService
     {
         public readonly List<TrajectorySample> Samples = [];
         public IReadOnlyList<TrajectorySample> Published = [];
-        public long LastSampleTs = long.MinValue;
+        public long? LastSampleTs;          // null until the first sample
+        public string? TripId;
+        public string? PatternId;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -144,6 +149,12 @@ public sealed class TwinService : BackgroundService
         if (network is null)
             return;
 
+        // The ingestion validator already rejects these. One stored NaN would make every REST answer
+        // that lists the vehicle fail, because JSON cannot represent it.
+        if (!double.IsFinite(position.Latitude) || !double.IsFinite(position.Longitude)
+            || !double.IsFinite(position.Speed) || !double.IsFinite(position.Heading))
+            return;
+
         var (date, serviceSec) = _clock.At(position.Timestamp);
         // A position whose own service day differs from the loaded one (e.g. around midnight)
         // is matched against the day it actually belongs to, if that network is cached.
@@ -176,7 +187,23 @@ public sealed class TwinService : BackgroundService
         if (!_trajectories.TryGetValue(position.VehicleId, out var ring))
             _trajectories[position.VehicleId] = ring = new Ring();
 
-        if (position.Timestamp - ring.LastSampleTs >= Math.Max(1, _options.TrajectorySampleSeconds))
+        // Distances belong to one run along one pattern: the next trip starts a new trajectory, or the
+        // leader's pass of an earlier trip would be taken for its latest one. When the matcher only
+        // corrects the trip of a bus that keeps moving forward on the same pattern, the history stays.
+        if (ring.TripId != match.TripId)
+        {
+            if (ring.PatternId != match.PatternId
+                || (ring.Samples.Count > 0 && match.DistanceAlongM < ring.Samples[^1].DistanceAlongM - NewRunBackwardM))
+            {
+                ring.Samples.Clear();
+                ring.Published = [];
+                ring.LastSampleTs = null;
+            }
+            ring.TripId = match.TripId;
+            ring.PatternId = match.PatternId;
+        }
+
+        if (ring.LastSampleTs is not { } last || position.Timestamp - last >= Math.Max(1, _options.TrajectorySampleSeconds))
         {
             ring.Samples.Add(new TrajectorySample(position.Timestamp, match.DistanceAlongM));
             ring.LastSampleTs = position.Timestamp;

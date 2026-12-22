@@ -145,4 +145,13 @@ public class PositionValidatorTests
         // Exactly the limit is still accepted.
         Assert.True(Check(Valid() with { TripId = new string('x', PositionValidator.MaxTripIdLength) }).IsValid);
     }
+
+    [Theory]
+    [InlineData(1_793_865_600_000, "future_timestamp")]   // milliseconds instead of seconds, a common device mistake
+    [InlineData(long.MaxValue, "future_timestamp")]
+    [InlineData(long.MinValue, "stale_timestamp")]
+    public void RejectsTimestampsOutsideTheCalendar(long timestamp, string reason)
+    {
+        Assert.Equal(reason, Check(Valid() with { Timestamp = timestamp }).Reason);
+    }
 }

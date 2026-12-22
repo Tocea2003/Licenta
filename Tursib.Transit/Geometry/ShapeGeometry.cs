@@ -69,7 +69,8 @@ public sealed class ShapeGeometry
     /// shape between <paramref name="fromM"/> and <paramref name="toM"/> along it. The
     /// window is what makes loops and out-and-back shapes work: a stop on the return leg is
     /// searched only after the previous stop, so it cannot snap to the outbound leg that
-    /// passes on the other side of the street. Ties go to the earliest position.
+    /// passes on the other side of the street. Ties go to the earliest position. A non-finite
+    /// point is infinitely far away (<see cref="ShapeProjection.OffsetM"/> is +∞).
     /// </summary>
     public ShapeProjection Project(GeoPoint p, double fromM = 0, double toM = double.PositiveInfinity)
     {
@@ -77,10 +78,11 @@ public sealed class ShapeGeometry
         var from = double.IsNaN(fromM) ? 0 : Math.Clamp(fromM, 0, length);
         var to = double.IsNaN(toM) ? length : Math.Clamp(toM, from, length);
 
-        var best = default(ShapeProjection);
+        var first = SegmentIndexAt(from);
         var bestOffset = double.PositiveInfinity;
+        var best = new ShapeProjection(from, bestOffset, first, _segmentBearings[first]) { Point = PointAt(from) };
 
-        for (var i = SegmentIndexAt(from); i < _points.Length - 1 && _cumulative[i] <= to; i++)
+        for (var i = first; i < _points.Length - 1 && _cumulative[i] <= to; i++)
         {
             var segStart = _cumulative[i];
             var segLen = _cumulative[i + 1] - segStart;
