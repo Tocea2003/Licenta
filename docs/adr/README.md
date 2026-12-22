@@ -16,3 +16,4 @@ Deciziile de arhitectură ale proiectului TURSIB Digital Twin, în formatul lui 
 | [008](008-digital-twin-service.md) | Digital twin în backend — coadă cu un singur cititor, grupuri SignalR per linie, GTFS-RT TripUpdates | Acceptat |
 | [009](009-headways-and-bunching.md) | Headway-uri și detecția bus bunching (perechi pe pattern-ul canonic, episoade cu histereză) | Acceptat |
 | [010](010-holding-control-and-experiments.md) | Politici de holding și experimente offline cu numere aleatoare comune | Acceptat |
+| [011](011-observability.md) | Observabilitate — metrici Prometheus (`/metrics`) și endpoint-uri de sănătate | Acceptat |

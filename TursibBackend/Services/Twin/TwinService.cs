@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using Tursib.Contracts;
@@ -8,6 +9,7 @@ using Tursib.Transit.Matching;
 using Tursib.Transit.Network;
 using TursibBackend.Hubs;
 using TursibBackend.Services.Events;
+using TursibBackend.Services.Observability;
 
 namespace TursibBackend.Services.Twin;
 
@@ -32,6 +34,7 @@ public sealed class TwinService : BackgroundService
     private readonly TwinOptions _options;
     private readonly int _staleAfterSeconds;
     private readonly ILogger<TwinService> _logger;
+    private readonly TursibMetrics _metrics;
     private readonly BunchingRecorder _recorder;
     private readonly BunchingDetector _bunching;
     private readonly TripMatcher _matcher = new(new MatcherOptions());
@@ -46,6 +49,7 @@ public sealed class TwinService : BackgroundService
         IOptions<TwinOptions> options,
         IOptions<EventPipelineOptions> pipeline,
         BunchingRecorder recorder,
+        TursibMetrics metrics,
         ILogger<TwinService> logger)
     {
         _queue = queue;
@@ -56,6 +60,7 @@ public sealed class TwinService : BackgroundService
         _options = options.Value;
         _staleAfterSeconds = pipeline.Value.StaleAfterSeconds;
         _recorder = recorder;
+        _metrics = metrics;
         _bunching = new BunchingDetector(_options.ToBunchingOptions());
         _logger = logger;
     }
@@ -78,6 +83,7 @@ public sealed class TwinService : BackgroundService
 
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            var started = Stopwatch.GetTimestamp();
             try
             {
                 var network = await _networks.GetAsync(_clock.Today(), stoppingToken);
@@ -105,6 +111,10 @@ public sealed class TwinService : BackgroundService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Twin evaluation failed");
+            }
+            finally
+            {
+                _metrics.TwinEvaluated(Stopwatch.GetElapsedTime(started));
             }
         }
     }
@@ -141,6 +151,7 @@ public sealed class TwinService : BackgroundService
         if (net is null)
             return;
 
+        _metrics.PositionEvaluated(position.Timestamp);
         var obs = new VehicleObservation(
             position.VehicleId,
             position.RouteId,
@@ -187,6 +198,7 @@ public sealed class TwinService : BackgroundService
         {
             var payload = group.Select(TwinVehicleDto.From).ToList();
             await _hub.Clients.Group(VehiclesHub.RouteGroup(group.Key)).SendAsync(VehiclesHub.TwinMessage, payload, ct);
+            _metrics.TwinMessageSent();
         }
     }
 
@@ -202,14 +214,17 @@ public sealed class TwinService : BackgroundService
             var unix = now.ToUnixTimeSeconds();
             var samples = HeadwayEvaluator.Compute(_state.Snapshot(), network, unix, _options.HeadwayMaxAgeSec);
             var episodes = _bunching.Evaluate(samples, unix);
+            _metrics.SetOpenEpisodes(_bunching.OpenCount);
 
             foreach (var episode in episodes)
             {
+                _metrics.EpisodeChanged(closed: episode.EndedAt is not null);
                 await _recorder.SaveAsync(episode, ct);
                 try
                 {
                     await _hub.Clients.Group(VehiclesHub.RouteGroup(episode.RouteId))
                         .SendAsync(VehiclesHub.BunchingMessage, episode.ToMessage(), ct);
+                    _metrics.BunchingMessageSent();
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

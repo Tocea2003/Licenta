@@ -1,6 +1,7 @@
 using Confluent.Kafka;
 using Microsoft.Extensions.Options;
 using Tursib.Contracts;
+using TursibBackend.Services.Observability;
 using TursibBackend.Services.Twin;
 
 namespace TursibBackend.Services.Events;
@@ -17,6 +18,8 @@ public sealed class VehiclePositionConsumer : BackgroundService
     private readonly HistorySampler sampler;
     private readonly HistoryQueue history;
     private readonly TwinQueue? twin;
+    private readonly TursibMetrics metrics;
+    private readonly ConsumerStatus status;
     private readonly ILogger<VehiclePositionConsumer> logger;
 
     // twin is null when the digital twin is switched off (Twin:Enabled=false); the default
@@ -26,6 +29,8 @@ public sealed class VehiclePositionConsumer : BackgroundService
         LiveVehicleState state,
         HistorySampler sampler,
         HistoryQueue history,
+        TursibMetrics metrics,
+        ConsumerStatus status,
         ILogger<VehiclePositionConsumer> logger,
         TwinQueue? twin = null)
     {
@@ -34,6 +39,8 @@ public sealed class VehiclePositionConsumer : BackgroundService
         this.sampler = sampler;
         this.history = history;
         this.twin = twin;
+        this.metrics = metrics;
+        this.status = status;
         this.logger = logger;
     }
 
@@ -57,7 +64,12 @@ public sealed class VehiclePositionConsumer : BackgroundService
         using var consumer = new ConsumerBuilder<string, byte[]>(config)
             .SetErrorHandler((_, e) => logger.LogWarning("Kafka: {Reason}", e.Reason))
             .SetPartitionsAssignedHandler((_, partitions) =>
-                logger.LogInformation("Kafka assigned {Count} partitions of {Topic}", partitions.Count, Topics.KafkaVehiclePositions))
+            {
+                status.AssignedPartitions = partitions.Count;
+                logger.LogInformation("Kafka assigned {Count} partitions of {Topic}", partitions.Count, Topics.KafkaVehiclePositions);
+            })
+            // Also called when the group session times out, i.e. when the broker is gone
+            .SetPartitionsRevokedHandler((_, _) => status.AssignedPartitions = 0)
             .Build();
 
         consumer.Subscribe(Topics.KafkaVehiclePositions);
@@ -71,15 +83,7 @@ public sealed class VehiclePositionConsumer : BackgroundService
                 {
                     var result = consumer.Consume(stoppingToken);
                     if (result?.Message?.Value is { } value)
-                    {
-                        var position = ContractJson.TryDeserialize(value);
-                        if (position is not null && state.Upsert(position))
-                        {
-                            twin?.TryEnqueue(position);
-                            if (sampler.ShouldRecord(position))
-                                history.TryEnqueue(position);
-                        }
-                    }
+                        Handle(value);
                     if (result is not null)
                         consumer.StoreOffset(result);
                 }
@@ -97,5 +101,21 @@ public sealed class VehiclePositionConsumer : BackgroundService
         {
             consumer.Close();
         }
+    }
+
+    /// <summary>Counts one Kafka message and fans it out, unless it is older than what the vehicle already reported.</summary>
+    public void Handle(ReadOnlySpan<byte> value)
+    {
+        var position = ContractJson.TryDeserialize(value);
+        if (position is null)
+            return;
+
+        metrics.PositionConsumed();
+        if (!state.Upsert(position))
+            return;
+
+        twin?.TryEnqueue(position);
+        if (sampler.ShouldRecord(position))
+            history.TryEnqueue(position);
     }
 }

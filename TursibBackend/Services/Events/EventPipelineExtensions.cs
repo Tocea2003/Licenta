@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using TursibBackend.Services.Observability;
 using TursibBackend.Services.Twin;
 
 namespace TursibBackend.Services.Events;
@@ -29,6 +30,7 @@ public static class EventPipelineExtensions
         services.AddHostedService<VehiclePositionConsumer>();
         services.AddHostedService<LiveBroadcastService>();
         services.AddHostedService<HistoryWriter>();
+        services.AddConsumerHealth();
 
         // Digital twin (stage 3D): on when Kafka is on and Twin:Enabled (default true).
         var twinSection = configuration.GetSection(TwinOptions.Section);

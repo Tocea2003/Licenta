@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TursibBackend.Data;
 using TursibBackend.Models;
+using TursibBackend.Services.Observability;
 
 namespace TursibBackend.Services.Events;
 
@@ -18,17 +19,20 @@ public sealed class HistoryWriter : BackgroundService
     private readonly EventPipelineOptions options;
     private readonly HistoryQueue queue;
     private readonly IServiceScopeFactory scopes;
+    private readonly TursibMetrics metrics;
     private readonly ILogger<HistoryWriter> logger;
 
     public HistoryWriter(
         IOptions<EventPipelineOptions> options,
         HistoryQueue queue,
         IServiceScopeFactory scopes,
+        TursibMetrics metrics,
         ILogger<HistoryWriter> logger)
     {
         this.options = options.Value;
         this.queue = queue;
         this.scopes = scopes;
+        this.metrics = metrics;
         this.logger = logger;
     }
 
@@ -79,6 +83,7 @@ public sealed class HistoryWriter : BackgroundService
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         db.VehiclePositionHistory.AddRange(batch);
         await db.SaveChangesAsync(ct);
+        metrics.HistoryRowsWritten(batch.Count);
     }
 
     private async Task CleanupAsync(CancellationToken ct)

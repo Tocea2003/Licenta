@@ -1,0 +1,14 @@
+# docker compose --profile observability up -d   (http://localhost:9090)
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  # The API on the host's port 5022: "dotnet run" or the compose backend, which publishes the same port
+  - job_name: tursib-backend
+    static_configs:
+      - targets: ["host.docker.internal:5022"]
+
+  # Needs --profile events as well
+  - job_name: tursib-ingestion
+    static_configs:
+      - targets: ["ingestion:8080"]

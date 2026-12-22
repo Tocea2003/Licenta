@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using Tursib.Contracts;
+using TursibBackend.Services.Observability;
 
 namespace TursibBackend.Services.Twin;
 
@@ -8,10 +9,13 @@ namespace TursibBackend.Services.Twin;
 /// Bounded so a slow twin drops the oldest positions instead of growing memory — same
 /// pattern as <see cref="Events.HistoryQueue"/>.
 /// </summary>
-public sealed class TwinQueue
+public sealed class TwinQueue(TursibMetrics? metrics = null)
 {
+    public const int Capacity = 20_000;
+
     private readonly Channel<VehiclePosition> channel = Channel.CreateBounded<VehiclePosition>(
-        new BoundedChannelOptions(20_000) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+        new BoundedChannelOptions(Capacity) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true },
+        _ => metrics?.TwinQueueDropped());
 
     public ChannelReader<VehiclePosition> Reader => channel.Reader;
 

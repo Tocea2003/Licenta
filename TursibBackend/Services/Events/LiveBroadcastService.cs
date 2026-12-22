@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using TursibBackend.Hubs;
+using TursibBackend.Services.Observability;
 
 namespace TursibBackend.Services.Events;
 
@@ -15,17 +16,20 @@ public sealed class LiveBroadcastService : BackgroundService
     private readonly EventPipelineOptions options;
     private readonly LiveVehicleState state;
     private readonly IHubContext<VehiclesHub> hub;
+    private readonly TursibMetrics metrics;
     private readonly ILogger<LiveBroadcastService> logger;
 
     public LiveBroadcastService(
         IOptions<EventPipelineOptions> options,
         LiveVehicleState state,
         IHubContext<VehiclesHub> hub,
+        TursibMetrics metrics,
         ILogger<LiveBroadcastService> logger)
     {
         this.options = options.Value;
         this.state = state;
         this.hub = hub;
+        this.metrics = metrics;
         this.logger = logger;
     }
 
@@ -40,7 +44,10 @@ public sealed class LiveBroadcastService : BackgroundService
             {
                 var changed = state.DrainChanged();
                 if (changed.Count > 0)
+                {
                     await hub.Clients.All.SendAsync(VehiclesHub.PositionsMessage, changed, stoppingToken);
+                    metrics.PositionsMessageSent();
+                }
 
                 var now = DateTimeOffset.UtcNow;
                 if (now - lastPrune >= PruneEvery)

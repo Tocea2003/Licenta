@@ -6,6 +6,7 @@ using System.Threading.RateLimiting;
 using TursibBackend.Data;
 using TursibBackend.Services;
 using TursibBackend.Services.Events;
+using TursibBackend.Services.Observability;
 using TursibBackend.Hubs;
 using TursibBackend.Services.Twin;
 using Tursib.Transit.Gtfs;
@@ -54,6 +55,8 @@ builder.Services.AddSingleton<LiveVehicleState>();
 // empty (not 500) when the twin is off. The TwinService that fills it is added by the pipeline.
 builder.Services.AddSingleton<TursibBackend.Services.Twin.NetworkState>();
 var eventPipelineEnabled = builder.Services.AddEventPipeline(builder.Configuration);
+// Prometheus metrics and health endpoints (ADR-011)
+builder.Services.AddObservability();
 
 // Configure JWT Authentication
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -263,6 +266,7 @@ app.UseAuthorization();
 
 // Mapează controllerele
 app.MapControllers();
+app.MapObservability();
 
 if (eventPipelineEnabled)
 {
