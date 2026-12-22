@@ -162,4 +162,15 @@ public class ShapeGeometryTests
         Assert.Equal(270, Geodesy.BearingDeg(new GeoPoint(45, 24.01), new GeoPoint(45, 24)), 0.01);
         Assert.Equal(10, Geodesy.AngleDiffDeg(355, 5), 1e-9);
     }
+
+    [Theory]
+    [InlineData(double.NaN, 24.15)]
+    [InlineData(45.8, double.NaN)]
+    [InlineData(double.PositiveInfinity, 24.15)]
+    public void Project_ANonFinitePoint_IsInfinitelyFarFromTheShape(double lat, double lon)
+    {
+        var shape = new ShapeGeometry("S", [new GeoPoint(45.79, 24.15), new GeoPoint(45.80, 24.15)]);
+
+        Assert.Equal(double.PositiveInfinity, shape.Project(new GeoPoint(lat, lon)).OffsetM);
+    }
 }

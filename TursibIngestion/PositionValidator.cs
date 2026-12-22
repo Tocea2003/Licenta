@@ -66,7 +66,9 @@ public static class PositionValidator
         if (!double.IsFinite(position.Heading) || position.Heading is < 0 or > 360)
             return ValidationResult.Reject("invalid_heading", position);
 
-        var measuredAt = DateTimeOffset.FromUnixTimeSeconds(position.Timestamp);
+        // Clamped, because FromUnixTimeSeconds throws outside the calendar (a device sending milliseconds, say)
+        var measuredAt = DateTimeOffset.FromUnixTimeSeconds(Math.Clamp(position.Timestamp,
+            DateTimeOffset.MinValue.ToUnixTimeSeconds(), DateTimeOffset.MaxValue.ToUnixTimeSeconds()));
         if (measuredAt < now - MaxAge)
             return ValidationResult.Reject("stale_timestamp", position);
         if (measuredAt > now + MaxClockSkew)
