@@ -1,27 +1,32 @@
 # Roadmap — TURSIB Digital Twin (master ASE)
 
-Plan până la predare. Țintă: ~**15 ianuarie 2027**. Ultima actualizare: 2026-12-18 (seara).
+Plan până la predare. Țintă: ~**15 ianuarie 2027**. Ultima actualizare: 2026-12-22 (seara).
 
 Prioritatea e miezul lucrării: etapele 3–5, documentația de inginerie de sistem și rezultatele
 de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e opțional, la final.
 
-## Stare curentă (18 dec. 2026)
+## Stare curentă (22 dec. 2026)
 
 | Etapă | Stare |
 |---|---|
 | 0 — fundație, Postgres/Supabase, redesign „Semnal” | ✅ în `main` |
 | Reparări flux live (notificări, SignalR resilient, rate limiting, cache) | ✅ PR #21 |
-| 2 — pipeline de evenimente (MQTT → Kafka → SignalR, istoric, GTFS-RT) | ✅ PR #18–#20 (de dat merge) |
+| 2 — pipeline de evenimente (MQTT → Kafka → SignalR, istoric, GTFS-RT) | ✅ PR #18–#20 |
 | 3A — nucleu de transport (`Tursib.Transit`) | ✅ PR #22 |
 | 3B — motor de simulare determinist | ✅ PR #23 |
 | 3C — trip matcher | ✅ PR #24 |
 | 3D — serviciul twin în backend (SignalR, GTFS-RT cu trip_id) | ✅ PR #25 |
-| 4A — headway + detecție bus bunching | ✅ PR #26 |
-| 4B — politici de holding + experimente offline | ✅ PR #27 (rezultate în `docs/experiments/stage4-holding.md`) |
-| 4D — consola dispecer (Marey, headway, episoade) | ✅ PR #28 (nevăzută încă într-un browser) |
+| 4A — headway + detecție bus bunching | ✅ PR #26, #30, #33 |
+| 4B — politici de holding + experimente offline | ✅ PR #27; pe linii reale: PR #36 (`docs/experiments/stage4-holding-real-lines.md`) |
+| 4D — consola dispecer (Marey, headway, episoade) | ✅ PR #28, #31, #34 (actualizare live prin SignalR, verificată în browser) |
 | 4C — bucla de control live prin MQTT | ⏳ opțională, neînceput |
-| 1 — documentație SE (cerințe, C4, scenarii de calitate, trasabilitate) | ✅ scrisă (PR de docs); de revizuit |
-| 5 — observabilitate + testare (încărcare, toleranță la erori) | ⏳ neînceput |
+| 1 — documentație SE (cerințe, C4, scenarii de calitate, trasabilitate) | ✅ PR #29, actualizată cu etapele 4 și 5 |
+| 5A — observabilitate (`/metrics`, sănătate, Grafana) | ✅ PR #32 |
+| 5B — teste de încărcare și de toleranță la erori | ✅ PR #35 (`docs/experiments/stage5-load-and-resilience.md`) |
+| 5C — rulare cap-coadă pe brokeri reali | ✅ manual, 22 dec. (`docs/experiments/stage5-live-run.md`); neînregistrată video |
+| Validare pe poziții reale | 🔄 în lucru |
+| Producția (Render + Supabase) | ❌ baza Supabase e oprită; de repornit și de importat calendarul GTFS |
+| Redactarea lucrării | ⏳ neînceput |
 
 ## Calendar
 

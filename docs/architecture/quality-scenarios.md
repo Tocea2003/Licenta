@@ -11,19 +11,18 @@ Scenarii de atribute de calitate în forma standard (Bass, Clements, Kazman): **
 | **ȚINTĂ, NEMĂSURATĂ ÎNCĂ** | Există o valoare dorită; nimic nu a măsurat-o. |
 
 Cerințele (`REQ-…`) sunt în [../requirements.md](../requirements.md); matricea completă este în
-[../traceability.md](../traceability.md). Starea e cea din ramura `stage3d-twin-backend`; ce există doar
-pe branch-urile 4A/4B este marcat **(pe branch)**.
+[../traceability.md](../traceability.md). Starea e cea din `main` la 2026-12-22.
 
 Rezumat:
 
 | ID | Atribut | Cerință | Verificare |
 |---|---|---|---|
-| QS-01 | Latență | REQ-N-01 | ȚINTĂ, NEMĂSURATĂ ÎNCĂ |
+| QS-01 | Latență | REQ-N-01 | MĂSURAT manual, până la clientul SignalR (rezoluție 1 s) |
 | QS-02 | Disponibilitate (Firebase) | REQ-N-02, N-16 | TESTAT UNITAR |
 | QS-03 | Disponibilitate (SignalR) | REQ-N-03 | TESTAT UNITAR |
-| QS-04 | Integritate (validator + DLQ) | REQ-N-04 | TESTAT UNITAR (validator); calea Kafka netestată |
+| QS-04 | Integritate (validator + DLQ) | REQ-N-04 | TESTAT UNITAR (validator, contoare); calea Kafka doar manual |
 | QS-05 | Ordine | REQ-N-05 | TESTAT UNITAR (Upsert); cheia Kafka netestată |
-| QS-06 | Scalabilitate și contrapresiune | REQ-N-06, N-07, N-15 | ȚINTĂ, NEMĂSURATĂ ÎNCĂ |
+| QS-06 | Scalabilitate și contrapresiune | REQ-N-06, N-07, N-15 | MĂSURAT (calculul twin-ului); istoricul NEMĂSURAT |
 | QS-07 | Securitate: forță brută | REQ-N-09, N-08 | TESTAT UNITAR |
 | QS-08 | Securitate: origine străină | REQ-N-10 | TESTAT UNITAR |
 | QS-09 | Securitate: acces neautorizat | REQ-N-08 | TESTAT UNITAR |
@@ -32,7 +31,7 @@ Rezumat:
 | QS-12 | Acuratețea potrivirii | REQ-N-20 | MĂSURAT (rețea sintetică) |
 | QS-13 | Izolarea producției | REQ-N-16 | TESTAT UNITAR |
 | QS-14 | Performanță: construirea rețelei | REQ-N-19 | MĂSURAT ad-hoc (fără test) |
-| QS-15 | Testabilitate: experimente pereche | REQ-N-13 | TESTAT UNITAR; rezultate pe branch |
+| QS-15 | Testabilitate: experimente pereche | REQ-N-13 | TESTAT UNITAR; rezultate în `docs/experiments` |
 
 ---
 
@@ -48,9 +47,10 @@ Rezumat:
 | Măsură | **< 1,5 s** de la publicare până la mutare (țintă). Buget teoretic: lot de 500 ms (`Kafka:BroadcastIntervalMs`) + rețea; simulatorul publică la ~0,5 s. |
 
 - **Susținere:** ADR-001 (decuplare), ADR-002 (lot de 500 ms); `LiveBroadcastService`; markerii animați din frontend.
-- **Verificare:** **ȚINTĂ, NEMĂSURATĂ ÎNCĂ.** Nu există test sau instrument care să măsoare latența cap-coadă; cifra
-  vine din `stage2-event-pipeline.md`. Măsurarea (timestamp la publicare vs. la recepție în browser) e
-  planificată în etapa 5 (observabilitate).
+- **Verificare:** **MĂSURAT**, manual, pe brokeri reali cu 87 de vehicule
+  ([stage5-live-run.md](../experiments/stage5-live-run.md)): de la `timestamp`-ul poziției la primirea în clientul SignalR,
+  p50 0,63 s și maxim 1,13 s (n = 4 002), sub țintă. Limite: `timestamp` are rezoluție de 1 s, deci cifrele sunt o
+  limită superioară; mutarea markerului (animația din browser) nu e inclusă; nu există test automat.
 - **Notă:** `TwinService` adaugă un buffer de `Twin:EvaluateEverySec` (2 s implicit) doar pentru starea twin;
   harta nu depinde de el.
 
@@ -104,8 +104,9 @@ Rezumat:
 - **Susținere:** ADR-001; ADR-006 (de ce simularea accelerată nu trece prin Kafka).
 - **Teste:** `PositionValidatorTests` (toate regulile, inclusiv `RejectsStaleAndFutureTimestamps`,
   `ToleratesSmallClockSkew`, `RejectsAnOverlongTripId`), `ContractRoundTripTests`, `TopicsTests`.
-- **Verificare:** **TESTAT UNITAR** pentru validator (funcție pură). Scrierea efectivă în DLQ și contoarele
-  `/health` nu au test automat și nu există test de integrare cu Mosquitto/Redpanda; se verifică manual în Redpanda Console.
+- **Verificare:** **TESTAT UNITAR** pentru validator (funcție pură, inclusiv `PositionValidatorEdgeCaseTests`) și pentru
+  contoarele pe motiv (`IngestionMetricsTests`). Scrierea efectivă în DLQ nu are test automat; calea cu Mosquitto și
+  Redpanda a fost verificată manual, inclusiv respingerile `future_timestamp` când ceasul mașinii virtuale rămăsese în urmă.
 
 ## QS-05 — Ordine: poziții per vehicul
 
@@ -135,9 +136,14 @@ Rezumat:
 | Măsură | ~35 rânduri/s în istoric (în loc de ~340); ~3 milioane rânduri/zi; retenție 3 zile; coadă ≤ 20 000 elemente. **Valorile sunt calculate din parametri (ADR-003), nu măsurate.** |
 
 - **Susținere:** ADR-003, ADR-002, ADR-008 (limita: o singură instanță, fără backplane SignalR).
-- **Teste:** `HistorySamplerTests.RecordsAtMostOncePerIntervalPerVehicle`; nimic pentru depășirea cozii sau pentru debit.
-- **Verificare:** **ȚINTĂ, NEMĂSURATĂ ÎNCĂ.** Test de încărcare planificat în etapa 5 (REQ-N-22). Scalarea orizontală
-  a backend-ului nu este suportată (asumat).
+- **Teste:** `HistorySamplerTests.RecordsAtMostOncePerIntervalPerVehicle`; `TwinResilienceTests.OverCapacity_DropsTheOldest_AndNeverBlocksOrRefusesTheProducer`,
+  `WhenEpisodesCannotBeSaved_TheyAreStillPushed_AndTheLoopGoesOn`.
+- **Verificare:** **MĂSURAT** pentru calculul twin-ului, în proces ([ADR-012](../adr/012-load-and-resilience-testing.md),
+  [stage5-load-and-resilience.md](../experiments/stage5-load-and-resilience.md)): la 5 000 de vehicule un ciclu durează în
+  medie 298 ms, p99 446 ms, maxim 580 ms, din 2 s disponibile. Prima limită e coada de 20 000 de poziții, atinsă pe la
+  5 000 de vehicule (dedus din parametri). Pe brokeri reali s-au rulat doar 87 de vehicule, fără pierderi.
+  **NEMĂSURATE:** scrierea istoricului, fan-out-ul SignalR către mulți clienți, o bază de date lentă. Scalarea orizontală a
+  backend-ului nu este suportată (asumat).
 
 ## QS-07 — Securitate: forța brută pe autentificare
 
@@ -276,16 +282,17 @@ Rezumat:
 |---|---|
 | Sursă | Cercetător |
 | Stimul | Compară „fără control” cu o politică de holding pe aceeași zi simulată, 30 de semințe |
-| Artefact **(pe branch `stage4b-holding-experiments`)** | `ExperimentRunner`, `MetricsCalculator`, `MeanCi`, `ThresholdHoldingPolicy`, `DaganzoHoldingPolicy`; `BusSimulator experiment` |
+| Artefact | `ExperimentRunner`, `MetricsCalculator`, `MeanCi`, `ThresholdHoldingPolicy`, `DaganzoHoldingPolicy`; `BusSimulator experiment` |
 | Mediu | În proces |
 | Răspuns | Raport cu medie ± IC 95% și diferențe pereche față de baza „fără control”, CSV pe sămânță |
 | Măsură | Aceeași sămânță ⇒ aceleași trageri de timp de mers sub orice politică; 30 de replicări; IC 95% pe diferențe |
 
-- **Susținere:** ADR-006 (cheia tragerilor), ADR-010 (pe branch).
-- **Teste (pe branch):** `HoldingEngineTests.TheSameSeed_GivesTheSameRandomDraws_RegardlessOfPolicy`,
+- **Susținere:** ADR-006 (cheia tragerilor), ADR-010.
+- **Teste:** `HoldingEngineTests.TheSameSeed_GivesTheSameRandomDraws_RegardlessOfPolicy`,
   `ExperimentRunnerTests.Run_IsDeterministic`, `Run_PairsSeeds_SoTheSamePolicyTwiceHasZeroDifference`,
   `Holding_ReducesHeadwayVariationAndBunching_AtTheCostOfTripTime`.
-- **Verificare:** **TESTAT UNITAR.** Rezultatele numerice sunt în `docs/experiments/stage4-holding.md` (pe branch):
+- **Verificare:** **TESTAT UNITAR.** Rezultatele numerice sunt în [stage4-holding.md](../experiments/stage4-holding.md):
   pe linia sintetică de 12 stații, cerere ×1,5 și patru întârzieri de 240 s, `threshold` reduce CV-ul intervalelor
-  cu 23% pentru +4% timp de cursă, iar `daganzo` cu 56% pentru +28%. Sunt rezultate de **simulare pe model presupus**,
-  nu măsurători pe flota reală.
+  cu 23% pentru +4% timp de cursă, iar `daganzo` cu 56% pentru +28%. Pe orarul real
+  ([stage4-holding-real-lines.md](../experiments/stage4-holding-real-lines.md)) câștigul e mai mic și depinde de cererea
+  presupusă. Sunt rezultate de **simulare pe model presupus**, nu măsurători pe flota reală.

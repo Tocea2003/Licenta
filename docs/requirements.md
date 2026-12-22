@@ -34,7 +34,7 @@ simulat.
 | Parte interesată | Interes / nevoie | Cerințe principale |
 |---|---|---|
 | **Pasageri din Sibiu** | Să vadă unde e autobuzul, când ajunge, cum ajung dintr-un punct în altul | REQ-F-01…F-07, F-23, REQ-N-01, N-02, N-23 |
-| **Dispeceri / operator (Tursib)** | Să vadă unde apar convoaiele și cât de neregulate sunt intervalele; să evalueze politici de holding | REQ-F-18…F-22, REQ-N-13 (consolă: planificat) |
+| **Dispeceri / operator (Tursib)** | Să vadă unde apar convoaiele și cât de neregulate sunt intervalele; să evalueze politici de holding | REQ-F-18…F-22, REQ-N-13 |
 | **Administratori ai aplicației** | Să gestioneze linii, stații, utilizatori, importul GTFS; să vadă statistici și istoricul | REQ-F-08, F-09, F-12, REQ-N-08, N-24 |
 | **Coordonatorul științific (master/licență)** | Rigurozitate de inginerie de sistem: cerințe, arhitectură, decizii, trasabilitate, rezultate reproductibile | REQ-N-13, N-14, documentația din `docs/` |
 | **Dezvoltatorul / autorul** | Să poată evolua, testa și demonstra sistemul fără infrastructură costisitoare | REQ-N-14, N-16, N-21 |
@@ -51,8 +51,7 @@ flota reală e în afara scopului, ADR-010).
   o cerință abandonată rămâne în tabel marcată „retrasă”.
 - **Prioritate (MoSCoW):** *Must* (fără ea nu se atinge scopul lucrării), *Should*, *Could*, *Won't*
   (în acest ciclu).
-- **Stare:** `implementat` (în `stage3d-twin-backend`, baza acestui document), `implementat pe branch`
-  (cod terminat pe un branch soră, încă nemerge-uit — etapele 4A și 4B), `parțial`, `planificat`.
+- **Stare:** `implementat` (în `main`), `parțial`, `planificat`.
 - **Rațiune** = de ce există cerința. Legătura la ADR, componente și teste este în
   [traceability.md](traceability.md).
 - O măsură de forma „țintă, nemăsurată încă” înseamnă că există o valoare dorită, dar nimic nu a
@@ -98,16 +97,16 @@ flota reală e în afara scopului, ADR-010).
 | REQ-F-15 | Sistemul construiește pentru o zi de serviciu un model al rețelei (stații, shapes, pattern-uri cu distanțe în metri pe traseu, curse cu ore, inclusiv peste 24:00) și îl expune prin `GET /api/twin/network?date=`. | Must | Model comun pentru simulator, matcher și analiză. | implementat |
 | REQ-F-16 | Un motor de simulare determinist rulează cursele programate și publică poziții cu `TripId`, direcție, următoarea stație; dwell-ul depinde de interval, deci bunching-ul apare de la sine. | Must | Feed realist și adevăr-de-referință pentru matcher și experimente. | implementat (`SIM_MODE=schedule`) |
 | REQ-F-17 | Un trip matcher leagă fiecare poziție live de cursa din orar și de distanța pe traseu, stabil la zgomot GPS, cu întârziere estimată; verifică, nu presupune, `TripId`-ul declarat. | Must | Fără el nu există headway în spațiu, întârziere sau țintă de holding. | implementat |
-| REQ-F-18 | Serviciul twin din backend ține starea vie a rețelei (vehicul + cursă potrivită + traiectorie) și o servește prin SignalR (grupuri `route-{id}`, mesaj `twin`), REST (`/api/twin/vehicles`, `/stops/{id}/predictions`, `/routes/{id}/trajectories`) și GTFS-RT. | Must | Miezul digital twin-ului. | implementat (fără consumator în frontend) |
+| REQ-F-18 | Serviciul twin din backend ține starea vie a rețelei (vehicul + cursă potrivită + traiectorie) și o servește prin SignalR (grupuri `route-{id}`, mesaj `twin`), REST (`/api/twin/vehicles`, `/stops/{id}/predictions`, `/routes/{id}/trajectories`) și GTFS-RT. | Must | Miezul digital twin-ului. | implementat; consola dispecerului consumă mesajul `twin` |
 
 ### 4.5 Control al bus bunching-ului (etapa 4)
 
 | ID | Cerință | Prioritate | Rațiune | Stare |
 |---|---|---|---|---|
-| REQ-F-19 | Sistemul calculează headway-ul între vehiculele consecutive ale unei linii (în distanță, în timp observat, planificat, raport) și statistici (CV, timp mediu de așteptare). | Must | Măsura obiectivă a regularității. | implementat pe branch `stage4a-headways-bunching` (ADR-009, PR în așteptare) |
-| REQ-F-20 | Sistemul detectează episoade de bus bunching cu histereză, le persistă (`BunchingEvents`), le notifică pe SignalR (`bunching`) și le expune administratorilor (`/api/bunching/*`). | Must | Dispecerul trebuie să vadă incidentele fără alarme care clipesc. | implementat pe branch `stage4a-headways-bunching` (ADR-009) |
-| REQ-F-21 | Sistemul oferă politici de holding (prag, Daganzo) și un banc de experimente offline: 30 de replicări cu numere aleatoare comune, intervale de încredere 95%, diferențe pereche față de „fără control”. | Must | Rezultatul de cercetare al lucrării: efectul controlului asupra neregularității și a timpului de parcurs. | implementat pe branch `stage4b-holding-experiments` (ADR-010, rezultate în `docs/experiments/stage4-holding.md` de pe branch) |
-| REQ-F-22 | O consolă pentru dispecer arată graficul Marey (timp–distanță), tabelul de headway-uri, lista de bunching și permite rularea de scenarii. | Should | Prezentarea rezultatelor către operator. | planificat (etapa 4D). Datele pentru grafic există deja în `/api/twin/routes/{id}/trajectories`. |
+| REQ-F-19 | Sistemul calculează headway-ul între vehiculele consecutive ale unei linii (în distanță, în timp observat, planificat, raport) și statistici (CV, timp mediu de așteptare). | Must | Măsura obiectivă a regularității. | implementat (ADR-009) |
+| REQ-F-20 | Sistemul detectează episoade de bus bunching cu histereză, le persistă (`BunchingEvents`), le notifică pe SignalR (`bunching`) și le expune administratorilor (`/api/bunching/*`). | Must | Dispecerul trebuie să vadă incidentele fără alarme care clipesc. | implementat (ADR-009); mesajul `bunching` e afișat live în consolă |
+| REQ-F-21 | Sistemul oferă politici de holding (prag, Daganzo) și un banc de experimente offline: 30 de replicări cu numere aleatoare comune, intervale de încredere 95%, diferențe pereche față de „fără control”. | Must | Rezultatul de cercetare al lucrării: efectul controlului asupra neregularității și a timpului de parcurs. | implementat (ADR-010); rezultate pe linia sintetică (`docs/experiments/stage4-holding.md`) și pe liniile 1, 2 și 5 (`docs/experiments/stage4-holding-real-lines.md`). Cererea e presupusă, necalibrată |
+| REQ-F-22 | O consolă pentru dispecer arată graficul Marey (timp–distanță), tabelul de headway-uri, lista de bunching și permite rularea de scenarii. | Should | Prezentarea rezultatelor către operator. | parțial: graficul Marey, tabelul de headway-uri și lista de episoade sunt implementate în `/admin/dispatcher`; rularea de scenarii din consolă nu |
 | REQ-F-24 | Un adaptor opțional face polling la sursa reală (Thoreb) și republică pozițiile pe MQTT, doar cu acordul scris al Tursib/Thoreb. | Won't (acum) | Sistemul rulează pe poziții simulate; ADR-005 interzice ocolirea controlului de acces. | planificat (condiționat de acord) |
 
 Control în bucla închisă pe flota reală (comenzi către șoferi) este în afara scopului (ADR-010).
@@ -118,7 +117,7 @@ Control în bucla închisă pe flota reală (comenzi către șoferi) este în af
 
 | ID | Cerință | Prioritate | Rațiune | Stare |
 |---|---|---|---|---|
-| REQ-N-01 | **Latență live:** de la publicarea unei poziții pe MQTT până la mutarea markerului pe hartă, sub **1,5 s** (țintă). Bugetul teoretic: lot de 500 ms + rețea. | Must | Harta „live” trebuie să pară live. | țintă, nemăsurată încă (nu există un test sau un instrument care măsoară latența cap-coadă). Planificat pentru etapa 5. |
+| REQ-N-01 | **Latență live:** de la publicarea unei poziții pe MQTT până la mutarea markerului pe hartă, sub **1,5 s** (țintă). Bugetul teoretic: lot de 500 ms + rețea. | Must | Harta „live” trebuie să pară live. | măsurat parțial, manual: poziție → client SignalR ≤ 1,13 s (p50 0,63 s, 87 de vehicule, rezoluție de 1 s; `docs/experiments/stage5-live-run.md`). Animația markerului nu e inclusă; fără test automat |
 | REQ-N-19 | **Construirea rețelei unei zile** în sub ~0,5 s pe feed-ul complet, fără avertismente. | Should | Rețeaua se reîncarcă la schimbarea zilei și după import. | măsurat ad-hoc de autor (~0,3 s, 2 451 curse, 175 pattern-uri într-o zi lucrătoare, ADR-004); fără test automat al duratei |
 | REQ-N-20 | **Acuratețea trip matcher-ului** pe poziții cu zgomot GPS și fără `TripId`: ≥ 95% curse corecte și eroare medie absolută a întârzierii < 30 s. | Must | Calitatea twin-ului depinde de potrivire. | măsurat în test pe rețea sintetică (prag asertat în `MatcherAccuracyTests`; ADR-007 raportează 100% și 2,97 s). Nemăsurat pe traseele reale suprapuse. |
 
@@ -129,7 +128,7 @@ Control în bucla închisă pe flota reală (comenzi către șoferi) este în af
 | REQ-N-02 | **Fallback:** dacă backend-ul, Kafka sau hub-ul SignalR nu sunt disponibile, harta rămâne funcțională pe Firebase, fără ecran gol. | Must | Producția (Render + Vercel) nu are Kafka; harta trebuie să meargă oricum. | implementat; verificat doar cu teste unitare (store-ul `liveBuses`, 404 la hub fără Kafka) |
 | REQ-N-03 | **Reconectare:** clientul SignalR se reconectează automat (0, 2, 5, 10, 30 s) și reîncearcă hub-ul cu backoff 60 s → 5 min după o închidere definitivă. | Should | Conexiuni mobile instabile. | implementat; testat unitar |
 | REQ-N-16 | **Izolarea producției:** fără `Kafka:BootstrapServers` nu pornește consumator, twin sau hub (404), iar endpoint-urile twin/GTFS-RT răspund gol, nu 500. | Must | Producția pe plan gratuit trebuie să rămână neschimbată. | implementat; testat |
-| REQ-N-22 | **Toleranță la defecte și încărcare:** comportament demonstrat sub pierdere de broker, întârzieri, vârf de trafic; teste de încărcare. | Should | Etapa 5. | planificat (etapa 5) |
+| REQ-N-22 | **Toleranță la defecte și încărcare:** comportament demonstrat sub pierdere de broker, întârzieri, vârf de trafic; teste de încărcare. | Should | Etapa 5. | parțial: teste de încărcare și de defecte în proces (ADR-012); căderea unui broker nu e testată |
 
 ### 5.3 Integritate și ordine
 
@@ -137,14 +136,14 @@ Control în bucla închisă pe flota reală (comenzi către șoferi) este în af
 |---|---|---|---|---|
 | REQ-N-04 | **Integritate la intrare:** niciun mesaj invalid (JSON malformat, versiune de schemă necunoscută, în afara zonei, viteză > 120 km/h, direcție în afara 0–360, timp mai vechi de 5 min sau cu > 30 s în viitor, id potrivit greșit, `TripId` > 64 caractere) nu ajunge pe hartă; ajunge în DLQ cu motivul. | Must | Datele de la dispozitive nu sunt de încredere. | implementat; validatorul testat unitar; calea DLQ cu brokere reale netestată automat |
 | REQ-N-05 | **Ordine per vehicul:** mesajele aceluiași vehicul rămân ordonate (cheie Kafka = id vehicul); o poziție mai veche decât cea stocată este ignorată. | Must | Evită „săritul înapoi” al markerului și potriviri greșite. | implementat; ignorarea pozițiilor vechi testată; cheia Kafka neverificată de vreun test |
-| REQ-N-06 | **Contrapresiune controlată:** un consumator lent (baza de date, twin) nu crește memoria nelimitat; cozile sunt mărginite (20 000) și elimină cele mai vechi elemente. | Should | Harta live nu trebuie blocată de o bază de date lentă. | implementat; netestat automat |
+| REQ-N-06 | **Contrapresiune controlată:** un consumator lent (baza de date, twin) nu crește memoria nelimitat; cozile sunt mărginite (20 000) și elimină cele mai vechi elemente. | Should | Harta live nu trebuie blocată de o bază de date lentă. | implementat; depășirea `TwinQueue` testată (`TwinResilienceTests`); `HistoryQueue` netestată |
 | REQ-N-24 | **Consistența datelor de referință:** după o modificare de administrator sau un import GTFS, toate cache-urile (rute, stații, shapes, orare, grafuri, rețeaua twin) sunt invalidate imediat. | Should | Evită date vechi vizibile după editare. | implementat; testat |
 
 ### 5.4 Scalabilitate și retenție
 
 | ID | Cerință | Prioritate | Rațiune | Stare |
 |---|---|---|---|---|
-| REQ-N-07 | **Scalabilitate:** pipeline-ul suportă flota simulată (~171 autobuze, ~2 poziții/s fiecare) pe un laptop; topicul are 6 partiții, iar consumatorii independenți au grupuri proprii. O singură instanță de backend ține toată starea (limită asumată, ADR-008). | Should | Dimensionare pentru o flotă urbană mică. | parțial; dimensionare prin calcul în ADR-003, nemăsurată; fără test de încărcare |
+| REQ-N-07 | **Scalabilitate:** pipeline-ul suportă flota simulată (~171 autobuze, ~2 poziții/s fiecare) pe un laptop; topicul are 6 partiții, iar consumatorii independenți au grupuri proprii. O singură instanță de backend ține toată starea (limită asumată, ADR-008). | Should | Dimensionare pentru o flotă urbană mică. | măsurat pe părți: calculul twin-ului până la 5 000 de vehicule într-un ciclu de 2 s, în proces (ADR-012); lanțul cu brokeri doar la 87 de vehicule (~171 poziții/s) |
 | REQ-N-15 | **Volum istoric controlat:** ~35 rânduri/s pentru toată flota (în loc de ~340), retenție 3 zile, ștergere zilnică. | Should | Planul gratuit Supabase are 500 MB. | implementat; eșantionarea testată (`HistorySamplerTests`); volumul real nemăsurat |
 
 ### 5.5 Securitate și confidențialitate
@@ -161,10 +160,10 @@ Control în bucla închisă pe flota reală (comenzi către șoferi) este în af
 
 | ID | Cerință | Prioritate | Rațiune | Stare |
 |---|---|---|---|---|
-| REQ-N-13 | **Testabilitate și reproductibilitate:** simularea e deterministă (aceeași sămânță ⇒ aceleași evenimente); experimentele folosesc numere aleatoare comune, deci comparațiile între politici sunt pereche. | Must | Rezultate științifice repetabile. | implementat (simulare, 3B); experimente pe branch `stage4b-holding-experiments` |
+| REQ-N-13 | **Testabilitate și reproductibilitate:** simularea e deterministă (aceeași sămânță ⇒ aceleași evenimente); experimentele folosesc numere aleatoare comune, deci comparațiile între politici sunt pereche. | Must | Rezultate științifice repetabile. | implementat (simulare și experimente) |
 | REQ-N-14 | **Modificabilitate:** logica de transport stă într-o bibliotecă pură (`Tursib.Transit`, fără EF/IO), contractul de mesaj în `Tursib.Contracts`; deciziile sunt înregistrate ca ADR. | Must | O politică sau o sursă nouă se adaugă fără a atinge infrastructura. | implementat |
 | REQ-N-17 | **Interoperabilitate:** formate standard (GTFS, GTFS-Realtime, MQTT, Kafka, SignalR/JSON). | Should | Reutilizare de instrumente și clienți. | implementat |
-| REQ-N-18 | **Observabilitate:** metrici (`/metrics`), trasare distribuită, panouri. În prezent există doar `/health` cu contoare la ingestie și jurnale. | Should | Etapa 5. | planificat (parțial: `/health` al ingestiei) |
+| REQ-N-18 | **Observabilitate:** metrici (`/metrics`), trasare distribuită, panouri. | Should | Etapa 5. | parțial: metrici, `/health/live`, `/health/ready` și panou Grafana (ADR-011); fără trasare distribuită |
 | REQ-N-21 | **Portabilitate și CI:** rulare locală cu un singur `docker compose`; CI rulează testele backend, ingestie, transit, frontend și construiește imaginile Docker. | Should | Reproductibilitate pentru evaluatori. | implementat |
 | REQ-N-23 | **Utilizabilitate și accesibilitate:** culori de linie cu contrast ≥ 4,5:1 față de alb, ținte tactile ≥ 44 px, butoane reale cu `aria-label`. | Should | Utilizare pe telefon, accesibilitate. | implementat (contrastul testat în `lineColors.test.ts`; restul prin convenție) |
 

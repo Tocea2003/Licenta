@@ -1,8 +1,7 @@
 # Date și interfețe
 
 Catalog al interfețelor sistemului: MQTT, Kafka, SignalR, REST, GTFS-Realtime, tabelele GTFS și tabelele
-PostgreSQL relevante pentru twin. Starea descrisă este ramura `stage3d-twin-backend`; ce există doar pe
-branch-urile soră 4A/4B este marcat **(pe branch)**. Containerele sunt în [c4.md](c4.md), cerințele în
+PostgreSQL relevante pentru twin. Starea descrisă este `main` la 2026-12-22. Containerele sunt în [c4.md](c4.md), cerințele în
 [../requirements.md](../requirements.md).
 
 ## 1. Parcursul unei poziții
@@ -105,13 +104,14 @@ limitarea de rată.
 | server → client | `removed` | listă de `vehicleId` | vehicule fără raportare mai mult de `Kafka:StaleAfterSeconds` (120 s); verificare la 30 s |
 | client → server | `WatchRoute(routeId)` / `UnwatchRoute(routeId)` | int | intră/iese din grupul `route-{routeId}` |
 | server → client | `twin` | listă `TwinVehicleDto` | la fiecare `Twin:EvaluateEverySec` (2 s), doar vehiculele schimbate, doar către grupul liniei |
-| server → client | `bunching` **(pe branch, ADR-009)** | `BunchingMessageDto` (episod + `closed`) | la deschiderea/închiderea unui episod, către grupul liniei |
+| server → client | `bunching` (ADR-009) | `BunchingMessageDto` (episod + `closed`) | la deschiderea/închiderea unui episod, către grupul liniei |
 
 `TwinVehicleDto`: `vehicleId`, `tripId`, `routeId`, `directionId`, `lat`, `lon`, `distanceAlongM`, `progress`,
 `delaySec`, `nextStopId`, `status`, `timestamp`. Câmpurile de cursă sunt `null` cât vehiculul nu e potrivit.
 
-Frontend-ul actual consumă doar `snapshot`, `positions` și `removed` (`stores/liveBuses.ts`); mesajele `twin` și
-`bunching` nu au încă consumator în interfață (consola dispecerului, etapa 4D, e planificată).
+Harta consumă `snapshot`, `positions` și `removed` (`stores/liveBuses.ts`). Consola dispecerului deschide o conexiune
+proprie (`composables/useRouteTwin.ts`), urmărește linia selectată și consumă `twin` și `bunching`, suprapuse peste ultimul
+răspuns REST (`utils/dispatchLive.ts`).
 
 ## 5. REST
 
@@ -140,7 +140,7 @@ Limita globală: 300 cereri/min/IP (10/min pe `AuthController`).
 | `GET /api/twin/vehicles?routeId=` | vehiculele potrivite (`TwinVehicleDto`) | listă goală |
 | `GET /api/twin/stops/{stopId}/predictions` | sosiri prezise la stație: orar + întârziere, cu `etaSec` | listă goală |
 | `GET /api/twin/routes/{routeId}/trajectories?directionId=&minutes=` | date timp–distanță pentru graficul Marey: stațiile canonice cu distanțe, traiectoriile reale, liniile orarului | obiect gol |
-| `GET /api/twin/routes/{routeId}/headways?directionId=` **(pe branch, ADR-009)** | headway curent între perechi consecutive + statistici (CV, așteptare medie) | gol |
+| `GET /api/twin/routes/{routeId}/headways?directionId=` (ADR-009) | headway curent între perechi consecutive + statistici (interval mediu, așteptare medie, CV de la două intervale în sus) | gol |
 
 `TransitNetworkDto`: `schemaVersion`, `serviceDate`, `stops[]` (`id`, `name`, `lat`, `lon`), `shapes[]` (`id`,
 `coords`), `patterns[]` (`id`, `routeId`, `directionId`, `shapeId`, `stopIds`, `stopDistM`), `trips[]` (`id`,
@@ -154,12 +154,22 @@ pot depăși 86 400). Răspunsul e comprimat (Brotli/Gzip); ~3,4 MB necomprimat 
 | `/api/admin/routes`, `/stations`, `/routes/{id}/stations…`, `/buses`, `/users`, `/tickets`, `/statistics` (GET/POST/PUT/PATCH/DELETE) | Admin | administrarea datelor; acțiunile marcate `[InvalidatesReferenceData]` golesc cache-ul |
 | `POST /api/import-gtfs` | Admin | importă feed-ul din `GTFS_PATH`, apoi invalidează cache-urile |
 | `GET /api/history/positions?from=&to=&routeId=&vehicleId=` | Admin | replay: fereastră ≤ 1 h, ≤ 50 000 rânduri |
-| `GET /api/bunching/events?from=&to=&routeId=` **(pe branch)** | Admin | episoade de bunching (fereastră ≤ 7 zile, altfel 400) |
-| `GET /api/bunching/summary?date=yyyy-MM-dd` **(pe branch)** | Admin | episoade per linie în ziua locală, cu cele încă deschise |
+| `GET /api/bunching/events?from=&to=&routeId=` | Admin | episoade de bunching (fereastră ≤ 7 zile, altfel 400) |
+| `GET /api/bunching/summary?date=yyyy-MM-dd` | Admin | episoade per linie în ziua locală, cu cele încă deschise |
 | `GET /api/debug/*` | doar în Development | diagnostic (`/api/debug/services` este public în Development) |
 
 Comenzi de întreținere (rulează după migrări și se opresc): `dotnet run -- copy-from-sqlite <fișier>` și
 `dotnet run -- import-gtfs <folder>`.
+
+### 5.4 Observabilitate (ADR-011)
+
+Pe backend și pe ingestie, publice și fără limită de rată; etichetele metricilor vin doar din mulțimi fixe.
+
+| Cale | Rol |
+|---|---|
+| `GET /metrics` | metrici Prometheus (contorul `Tursib`), cu valori 0 când pipeline-ul e oprit |
+| `GET /health/live` | procesul răspunde; nu verifică dependențe |
+| `GET /health/ready` | backend: 503 fără baza de date; consumatorul Kafka fără partiții apare `degraded`, dar cu 200 |
 
 ## 6. GTFS-Realtime
 
@@ -184,7 +194,7 @@ minus excepțiile de tip „eliminat”, plus cele „adăugat”.
 ## 8. Tabele PostgreSQL
 
 Provider Npgsql, migrări la pornire (`InitialPostgres`, `AddServiceCalendarDates`, `AddVehiclePositionHistory`;
-**(pe branch)** `AddBunchingEvents`). Acces numai prin LINQ.
+`AddBunchingEvents`). Acces numai prin LINQ.
 
 | Tabel | Conținut | Folosit de twin |
 |---|---|---|
@@ -193,7 +203,7 @@ Provider Npgsql, migrări la pornire (`InitialPostgres`, `AddServiceCalendarDate
 | `Shapes` (entitatea `ShapePoint`) | puncte ale traseelor (`ShapeId`, `Sequence`, lat, lon) | geometria |
 | `ServiceCalendars`, `ServiceCalendarDates` | calendarul și excepțiile | serviciile active (`ServiceCalendarQuery`) |
 | `VehiclePositionHistory` | un rând/vehicul/5 s: `VehicleId`, `RouteId`, lat, lon, `Speed`, `Heading`, `Occupancy`, `RecordedAt` (UTC); indecși `(VehicleId, RecordedAt)`, `(RouteId, RecordedAt)`, `RecordedAt`; retenție 3 zile | nu (analiză și replay; nu are `TripId`) |
-| `BunchingEvents` **(pe branch)** | episoade: `Id` (Guid), `RouteId`, `DirectionId`, vehiculele, `StartedAt`/`EndedAt` (UTC), `MinRatio`, `MinDistanceM`, `MaxSeverity`; index `(RouteId, StartedAt)` | scris de `BunchingRecorder` |
+| `BunchingEvents` | episoade: `Id` (Guid), `RouteId`, `DirectionId`, vehiculele, `StartedAt`/`EndedAt` (UTC), `MinRatio`, `MinDistanceM`, `MaxSeverity`; index `(RouteId, StartedAt)` | scris de `BunchingRecorder` |
 | `Users`, `Tickets`, `Payments`, `Buses` | conturi (cu `PasswordHash` BCrypt, rol, e-mail Google, favorite ca JSON), bilete, plăți simulate, autobuze administrative | nu |
 
 Starea twin-ului în sine (`NetworkState`, `LiveVehicleState`, rețeaua zilei) este **în memorie**, nu în baza de
@@ -212,11 +222,11 @@ date: se pierde la repornire și se reconstruiește din Kafka (de la offset-ul c
 | `VITE_API_URL`, `VITE_LIVE_SOURCE` | frontend (`firebase` dezactivează încercarea SignalR) |
 | `JWT_KEY`, `ConnectionStrings__DefaultConnection`, `CORS_ALLOWED_ORIGINS`, `ADMIN_USERNAME`/`ADMIN_PASSWORD`, `GTFS_PATH`, `GOOGLE_CLIENT_ID` | backend |
 
-**(Pe branch, ADR-009)** în secțiunea `Twin`: `BunchingEvaluateEverySec` (10), `HeadwayMaxAgeSec` (60),
+Tot în secțiunea `Twin` (ADR-009): `BunchingEvaluateEverySec` (10), `HeadwayMaxAgeSec` (60),
 `BunchingWarningRatio` (0,5), `BunchingBunchedRatio` (0,25), `BunchingAbsoluteDistanceM` (150),
 `BunchingOpenAfter` (2), `BunchingCloseRatio` (0,6), `BunchingCloseAfter` (2).
 
-## 10. Linie de comandă: experimente **(pe branch `stage4b-holding-experiments`, ADR-010)**
+## 10. Linie de comandă: experimente (ADR-010)
 
 `dotnet run --project BusSimulator -- experiment --network <fișier.json | URL backend | synthetic[:stații[:interval]]> --from 07:00 --to 10:00 [--route N] [--dir 0] [--seeds 30] [--seed 1] [--demand 1.5] [--policies none,threshold[:alpha:max],daganzo[:slack:alpha:max]] [--perturb delay:<tripId>@<stopIdx>:<sec>] [--out raport.md] [--csv serii.csv]`.
 Rulează în proces, fără MQTT/Kafka; produce tabele Markdown și un CSV pe sămânță.
