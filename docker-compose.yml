@@ -140,6 +140,40 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # ---------- Observability (docker compose --profile observability up) ----------
+
+  # Scrapes /metrics of the API and of the ingestion service: http://localhost:9090
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [observability]
+    ports:
+      - "127.0.0.1:9090:9090"
+    # Docker Desktop has this name built in; Linux needs the mapping
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    restart: unless-stopped
+
+  # Dashboard "TURSIB: pipeline și digital twin", read-only and without login: http://localhost:3000
+  grafana:
+    image: grafana/grafana:12.1.1
+    profiles: [observability]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
 volumes:
   pgdata:
   redpanda:
+  prometheus:

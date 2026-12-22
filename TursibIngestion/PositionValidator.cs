@@ -28,6 +28,14 @@ public static class PositionValidator
     public static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan MaxClockSkew = TimeSpan.FromSeconds(30);
 
+    /// <summary>Every reason <see cref="Validate"/> can give; the label values of the rejects metric.</summary>
+    public static readonly IReadOnlyList<string> Reasons =
+    [
+        "unexpected_topic", "malformed_json", "unsupported_schema_version", "vehicle_id_mismatch", "missing_route",
+        "out_of_service_area", "invalid_speed", "invalid_heading", "stale_timestamp", "future_timestamp",
+        "invalid_occupancy", "invalid_trip_id"
+    ];
+
     public static ValidationResult Validate(string topic, ReadOnlySpan<byte> payload, DateTimeOffset now)
     {
         var topicVehicleId = Topics.VehicleIdFromMqttTopic(topic);

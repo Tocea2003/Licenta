@@ -12,6 +12,7 @@ var options = new IngestionOptions
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton<IngestionStats>();
 builder.Services.AddHostedService<IngestionWorker>();
+builder.Services.AddIngestionMetrics();
 
 var app = builder.Build();
 
@@ -26,5 +27,7 @@ app.MapGet("/health", (IngestionStats stats) => Results.Json(new
     rejectReasons = stats.RejectReasons,
     stats.LastMessageAt
 }, statusCode: stats.MqttConnected ? 200 : 503));
+
+app.MapPrometheusScrapingEndpoint("/metrics");
 
 app.Run();
