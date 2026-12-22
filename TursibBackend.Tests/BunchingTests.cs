@@ -531,21 +531,24 @@ public class BunchingShutdownTests : IClassFixture<BunchingWebAppFactory>
         queue.TryEnqueue(new ContractPosition { VehicleId = "route_7_bus_1", RouteId = 7, DirectionId = 0, TripId = "TWIN2",
             Latitude = 45.7650, Longitude = 24.130, Speed = 20, Heading = 0, Timestamp = now });
 
+        // One context for the whole test: the host disposes its services once it has stopped.
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         BunchingEvent? row = null;
         for (var i = 0; i < 100 && row is null; i++)
         {
-            using var scope = _factory.Services.CreateScope();
-            row = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().BunchingEvents.AsNoTracking().FirstOrDefaultAsync();
+            row = await db.BunchingEvents.AsNoTracking().SingleOrDefaultAsync();
             if (row is null) await Task.Delay(250);
         }
         Assert.NotNull(row);
         Assert.Null(row!.EndedAt);
 
-        var twin = _factory.Services.GetServices<IHostedService>().OfType<TwinService>().Single();
-        await twin.StopAsync(CancellationToken.None);
+        // Stop the whole host, as a real shutdown does. Stopping only TwinService looks like a crashed
+        // background service to the host, which then shuts itself down while the test is still reading.
+        await _factory.Services.GetRequiredService<IHost>().StopAsync();
 
-        using var scope2 = _factory.Services.CreateScope();
-        var closed = await scope2.ServiceProvider.GetRequiredService<ApplicationDbContext>().BunchingEvents.AsNoTracking().SingleAsync(b => b.Id == row.Id);
+        var closed = await db.BunchingEvents.AsNoTracking().SingleOrDefaultAsync();
+        Assert.Equal(row.Id, closed!.Id);
         Assert.NotNull(closed.EndedAt);
         Assert.True(closed.EndedAt >= closed.StartedAt);
     }
