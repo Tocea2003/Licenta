@@ -1,0 +1,3 @@
+run,vehicles_target,vehicles_known,vehicles_per_route,ring_samples_mean,state_bytes,bytes_per_vehicle
+1,5000,5000,10,191,60656920,12131
+2,5000,5000,10,191,60656920,12131
