@@ -3,15 +3,22 @@
 
     <!-- Header -->
     <header class="sidebar-header">
-      <span class="brand-mark" aria-hidden="true"><BusFront :size="18" /></span>
-      <span class="brand-name">Tursib</span>
+      <span class="brand-mark" aria-hidden="true"><BusFront :size="20" /></span>
+      <span class="brand-text">
+        <span class="brand-name">Tursib</span>
+        <span class="brand-sub">Sibiu</span>
+      </span>
       <span class="live-badge" :title="liveSourceLabel">{{ t('live') }}</span>
+      <button type="button" class="icon-btn close-panel" :aria-label="t('planClosePanel')" @click="emit('close')">
+        <X :size="20" aria-hidden="true" />
+      </button>
     </header>
 
     <!-- Tab Bar -->
     <nav class="tab-bar" role="tablist">
       <button
         v-for="tab in tabs"
+        :id="`panel-tab-${tab.id}`"
         :key="tab.id"
         type="button"
         role="tab"
@@ -24,337 +31,410 @@
       </button>
     </nav>
 
-    <!-- ==================== TAB: TRASEE ==================== -->
-    <div v-if="activeTab === 'routes'" class="tab-content">
-      <div v-if="loading" class="center-state">
-        <div class="spinner"></div>
-        <p>{{ t('loadingRoutes') }}</p>
-      </div>
+    <div ref="contentEl" class="tab-content" role="tabpanel" :aria-labelledby="`panel-tab-${activeTab}`">
 
-      <div v-else-if="error" class="center-state error-state">
-        <AlertTriangle :size="28" aria-hidden="true" />
-        <p>{{ error }}</p>
-        <button type="button" @click="loadRoutes" class="btn-secondary-sm">{{ t('retry') }}</button>
-      </div>
+      <p v-if="activeTab !== 'routes' && stationsStatus === 'loading' && !allStations.length" class="section-hint" role="status">
+        {{ t('planLoadingStops') }}
+      </p>
+      <PanelState
+        v-else-if="activeTab !== 'routes' && stationsStatus === 'error'"
+        compact
+        tone="warning"
+        retryable
+        :icon="WifiOff"
+        :title="t('planOfflineTitle')"
+        :text="t('planStationsError')"
+        @retry="emit('retryStations')"
+      />
 
-      <div v-else class="routes-section">
-        <p class="section-hint">{{ t('selectRouteHint') }}</p>
+      <!-- ==================== TAB: TRASEE ==================== -->
+      <template v-if="activeTab === 'routes'">
+        <PanelSkeleton v-if="loading" :label="t('loadingRoutes')" :count="7" />
 
-        <button
-          v-for="route in routes"
-          :key="route.id"
-          type="button"
-          @click="selectRoute(route.id)"
-          class="route-item"
-          :class="{ active: selectedRouteId === route.id }"
-          :aria-pressed="selectedRouteId === route.id"
-        >
-          <span class="line-pill" :style="{ background: route.color || '#5f6672' }">{{ route.routeNumber }}</span>
-          <span class="route-name">{{ route.name }}</span>
-          <Check v-if="selectedRouteId === route.id" :size="18" class="route-check" aria-hidden="true" />
-        </button>
-      </div>
+        <PanelState
+          v-else-if="routesError"
+          tone="error"
+          retryable
+          :icon="ServerOff"
+          :title="t('planOfflineTitle')"
+          :text="t('planRoutesError')"
+          @retry="loadRoutes"
+        />
 
-      <!-- Stații traseu selectat -->
-      <transition name="slide-down">
-        <div v-if="selectedRouteId && (loadingStations || currentStations.length > 0)" class="stations-section">
-          <div class="section-title">
-            <span>{{ t('routeStations') }}</span>
-            <span class="count" v-if="!loadingStations">{{ currentStations.length }}</span>
-          </div>
-          <div v-if="loadingStations" class="loading-small">
-            <div class="spinner-small"></div> {{ t('loading') }}
-          </div>
-          <ol v-else class="stations-list">
-            <li v-for="station in currentStations" :key="station.id" class="station-row">
-              <span class="station-dot" aria-hidden="true"></span>
-              <span class="station-name">{{ station.name }}</span>
-            </li>
-          </ol>
-        </div>
-      </transition>
-    </div>
+        <PanelState
+          v-else-if="routes.length === 0"
+          retryable
+          :icon="MapIcon"
+          :title="t('planNoRoutesTitle')"
+          :text="t('planNoRoutesText')"
+          @retry="loadRoutes"
+        />
 
-    <!-- ==================== TAB: ORAR ==================== -->
-    <div v-if="activeTab === 'schedule'" class="tab-content">
-
-      <div class="search-box">
-        <label class="field field--search">
-          <Search :size="18" class="field-icon" aria-hidden="true" />
-          <span class="sr-only">{{ t('searchStationPlaceholder') }}</span>
-          <input
-            v-model="scheduleQuery"
-            @input="onScheduleInput"
-            :placeholder="t('searchStationPlaceholder')"
-            class="field-input"
-            autocomplete="off"
+        <template v-else>
+          <PanelState
+            v-if="routesStale"
+            compact
+            tone="warning"
+            retryable
+            :icon="WifiOff"
+            :title="t('planOfflineTitle')"
+            :text="t('planSavedRoutes')"
+            @retry="loadRoutes"
           />
-          <button v-if="scheduleQuery" type="button" @click="clearSchedule" class="icon-btn" :aria-label="t('close')">
-            <X :size="16" aria-hidden="true" />
-          </button>
-        </label>
 
-        <div v-if="filteredScheduleStations.length > 0 && !selectedScheduleStation" class="autocomplete">
-          <button
-            v-for="s in filteredScheduleStations.slice(0, 7)"
-            :key="s.id"
-            type="button"
-            @click="selectScheduleStation(s)"
-            class="autocomplete-item"
-          >
-            <Bus :size="16" class="ac-icon" aria-hidden="true" />
-            <span class="ac-name">{{ s.name }}</span>
-          </button>
+          <p class="section-hint">{{ t('selectRouteHint') }}</p>
+
+          <ul class="card-list">
+            <li
+              v-for="route in routes"
+              :key="route.id"
+              class="route-row"
+              :class="{ active: selectedRouteId === route.id }"
+              :style="{ '--line-color': route.color || '#5f6672' }"
+            >
+              <button
+                type="button"
+                class="route-item"
+                :aria-pressed="selectedRouteId === route.id"
+                :aria-expanded="selectedRouteId === route.id"
+                @click="selectRoute(route.id)"
+              >
+                <span class="line-pill line-pill--lg" :style="{ background: route.color || '#5f6672' }">{{ route.routeNumber }}</span>
+                <span class="route-name">{{ route.name }}</span>
+                <ChevronDown :size="18" class="route-chevron" aria-hidden="true" />
+              </button>
+
+              <!-- Stațiile traseului selectat, chiar sub linia lui -->
+              <div v-if="selectedRouteId === route.id" class="stations-section">
+                <PanelSkeleton v-if="loadingStations" :label="t('planLoadingStops')" :count="3" />
+                <PanelState
+                  v-else-if="routeStationsError"
+                  compact
+                  tone="error"
+                  retryable
+                  :icon="ServerOff"
+                  :title="t('planOfflineTitle')"
+                  :text="t('planRouteStationsError')"
+                  @retry="loadRouteStations(route.id)"
+                />
+                <p v-else-if="currentStations.length === 0" class="section-hint">{{ t('planNoStops') }}</p>
+                <template v-else>
+                  <div class="section-title">
+                    <span>{{ t('routeStations') }}</span>
+                    <span class="count">{{ currentStations.length }}</span>
+                  </div>
+                  <ol class="stations-list">
+                    <li v-for="station in currentStations" :key="station.id" class="station-row">
+                      <span class="station-dot" aria-hidden="true"></span>
+                      <span>{{ station.name }}</span>
+                    </li>
+                  </ol>
+                  <button type="button" class="map-btn" @click="emit('close')">
+                    <MapPinned :size="18" aria-hidden="true" />
+                    {{ t('planShowOnMap') }}
+                  </button>
+                </template>
+              </div>
+            </li>
+          </ul>
+        </template>
+      </template>
+
+      <!-- ==================== TAB: ORAR ==================== -->
+      <template v-else-if="activeTab === 'schedule'">
+        <div class="search-box">
+          <label class="field field--search">
+            <Search :size="18" class="field-icon" aria-hidden="true" />
+            <span class="sr-only">{{ t('searchStationPlaceholder') }}</span>
+            <input
+              v-model="scheduleQuery"
+              @input="onScheduleInput"
+              :placeholder="t('searchStationPlaceholder')"
+              class="field-input"
+              autocomplete="off"
+            />
+            <button v-if="scheduleQuery" type="button" @click="clearSchedule" class="icon-btn" :aria-label="t('close')">
+              <X :size="18" aria-hidden="true" />
+            </button>
+          </label>
+
+          <div v-if="filteredScheduleStations.length > 0 && !selectedScheduleStation" class="autocomplete">
+            <button
+              v-for="s in filteredScheduleStations.slice(0, 7)"
+              :key="s.id"
+              type="button"
+              @click="selectScheduleStation(s)"
+              class="autocomplete-item"
+            >
+              <Bus :size="16" class="ac-icon" aria-hidden="true" />
+              <span class="ac-name">{{ s.name }}</span>
+            </button>
+          </div>
         </div>
-      </div>
 
-      <div v-if="selectedScheduleStation" class="schedule-panel">
-        <div class="board-header">
-          <span class="board-eyebrow">{{ t('stationLabel') }}</span>
-          <h2 class="board-title">{{ selectedScheduleStation.name }}</h2>
-        </div>
-
-        <div v-if="loadingSchedule" class="center-state">
-          <div class="spinner"></div>
-          <p>{{ t('loadingSchedule') }}</p>
-        </div>
-
-        <div v-else-if="scheduleETAs.length === 0" class="center-state">
-          <Clock :size="28" aria-hidden="true" />
-          <p>{{ t('noServicesNextHour') }}</p>
-        </div>
-
-        <ul v-else class="departures">
-          <li
-            v-for="eta in scheduleETAs"
-            :key="`${eta.routeNumber}-${eta.arrivalTime}`"
-            class="departure"
-          >
-            <span class="line-pill line-pill--lg" :style="{ background: eta.color }">{{ eta.routeNumber }}</span>
-            <span class="departure-info">
-              <span class="departure-dest">{{ eta.direction || eta.routeName }}</span>
-              <span class="departure-sub">{{ eta.routeName }}</span>
-            </span>
-            <span class="departure-time" :class="{ urgent: eta.countdown < 120 }">{{ formatETA(eta.countdown) }}</span>
-          </li>
-        </ul>
-      </div>
-
-      <div v-else-if="!scheduleQuery" class="empty-hero">
-        <Clock :size="36" class="empty-hero-icon" aria-hidden="true" />
-        <h3>{{ t('realtimeSchedule') }}</h3>
-        <p>{{ t('searchStationScheduleHint') }}</p>
-      </div>
-    </div>
-
-    <!-- ==================== TAB: PLANIFICARE ==================== -->
-    <div v-if="activeTab === 'plan'" class="tab-content">
-
-      <section class="plan-form">
-        <h2 class="plan-title">{{ t('whereTo') }}</h2>
-
-        <div class="endpoints">
-          <div class="endpoints-rail" aria-hidden="true">
-            <span class="rail-start"></span>
-            <span class="rail-line"></span>
-            <span class="rail-end"></span>
+        <div v-if="selectedScheduleStation" class="schedule-panel">
+          <div class="board-header">
+            <div class="board-heading">
+              <span class="board-eyebrow">{{ t('stationLabel') }}</span>
+              <h2 class="board-title">{{ selectedScheduleStation.name }}</h2>
+            </div>
+            <button
+              type="button"
+              class="icon-btn board-map"
+              :aria-label="t('planShowOnMap')"
+              @click="showStationOnMap(selectedScheduleStation)"
+            >
+              <MapPinned :size="20" aria-hidden="true" />
+            </button>
           </div>
 
-          <div class="endpoints-fields">
-            <!-- Plecare -->
-            <div class="endpoint">
-              <div v-if="planOrigin" class="field field--filled">
-                <span class="field-text">
-                  <span class="field-label">{{ t('fieldFrom') }}</span>
-                  <span class="field-value">{{ planOrigin.name }}</span>
+          <PanelSkeleton v-if="loadingSchedule" :label="t('loadingSchedule')" :count="4" />
+
+          <PanelState
+            v-else-if="scheduleError"
+            tone="error"
+            retryable
+            :icon="ServerOff"
+            :title="t('planOfflineTitle')"
+            :text="t('planScheduleError')"
+            @retry="loadSchedule(selectedScheduleStation)"
+          />
+
+          <PanelState
+            v-else-if="scheduleETAs.length === 0"
+            retryable
+            :icon="CalendarX2"
+            :title="t('noServicesNextHour')"
+            @retry="loadSchedule(selectedScheduleStation)"
+          />
+
+          <template v-else>
+            <div class="section-title"><span>{{ t('planNextHour') }}</span></div>
+            <ul class="card-list">
+              <li
+                v-for="(eta, index) in scheduleETAs"
+                :key="`${eta.routeNumber}-${eta.arrivalTime}`"
+                class="departure"
+                :class="{ next: index === 0 }"
+              >
+                <span class="line-pill line-pill--lg" :style="{ background: eta.color }">{{ eta.routeNumber }}</span>
+                <span class="departure-info">
+                  <span class="departure-dest">{{ eta.direction || eta.routeName }}</span>
+                  <span class="departure-sub">{{ eta.routeName }}</span>
                 </span>
-                <button type="button" @click="clearOrigin" class="icon-btn" :aria-label="t('close')"><X :size="16" aria-hidden="true" /></button>
-              </div>
-              <label v-else class="field">
-                <span class="field-text">
-                  <span class="field-label">{{ t('fieldFrom') }}</span>
-                  <input v-model="planOriginQuery" @input="debouncedOriginInput"
-                    :placeholder="t('originPlaceholder')" class="field-input" autocomplete="off" />
+                <span class="departure-when">
+                  <span class="departure-time" :class="{ urgent: eta.countdown < 120 }">{{ formatETA(eta.countdown) }}</span>
+                  <span class="departure-clock">{{ formatClock(eta.arrivalTime) }}</span>
                 </span>
-                <button v-if="planOriginQuery" type="button" @click="clearOrigin" class="icon-btn" :aria-label="t('close')"><X :size="16" aria-hidden="true" /></button>
-              </label>
-              <div v-if="!planOrigin && originSuggestions.length > 0" class="autocomplete">
-                <button v-for="s in originSuggestions" :key="`${s.type}-${s.name}`" type="button"
-                  @click="selectOrigin(s)" class="autocomplete-item">
-                  <component :is="s.type === 'station' ? Bus : MapPin" :size="16" class="ac-icon" aria-hidden="true" />
-                  <span class="ac-text">
-                    <span class="ac-name">{{ s.name }}</span>
-                    <span v-if="s.subtext" class="ac-sub">{{ s.subtext }}</span>
+              </li>
+            </ul>
+          </template>
+        </div>
+
+        <PanelState
+          v-else-if="scheduleQuery && filteredScheduleStations.length === 0 && stationsStatus === 'ready'"
+          :icon="SearchX"
+          :title="t('planNoStationMatch')"
+        />
+
+        <PanelState
+          v-else-if="!scheduleQuery"
+          :icon="Clock"
+          :title="t('realtimeSchedule')"
+          :text="t('searchStationScheduleHint')"
+        />
+      </template>
+
+      <!-- ==================== TAB: PLANIFICARE ==================== -->
+      <template v-else>
+        <section class="plan-form">
+          <h2 class="plan-title">{{ t('whereTo') }}</h2>
+
+          <div class="endpoints">
+            <div class="endpoints-rail" aria-hidden="true">
+              <span class="rail-start"></span>
+              <span class="rail-line"></span>
+              <span class="rail-end"></span>
+            </div>
+
+            <div class="endpoints-fields">
+              <!-- Plecare -->
+              <div class="endpoint">
+                <div v-if="planOrigin" class="field field--filled">
+                  <span class="field-text">
+                    <span class="field-label">{{ t('fieldFrom') }}</span>
+                    <span class="field-value">{{ planOrigin.name }}</span>
                   </span>
-                </button>
+                  <button type="button" @click="clearOrigin" class="icon-btn" :aria-label="t('close')"><X :size="18" aria-hidden="true" /></button>
+                </div>
+                <label v-else class="field">
+                  <span class="field-text">
+                    <span class="field-label">{{ t('fieldFrom') }}</span>
+                    <input v-model="planOriginQuery" @input="debouncedOriginInput"
+                      :placeholder="t('originPlaceholder')" class="field-input" autocomplete="off" />
+                  </span>
+                  <button v-if="planOriginQuery" type="button" @click="clearOrigin" class="icon-btn" :aria-label="t('close')"><X :size="18" aria-hidden="true" /></button>
+                </label>
+                <div v-if="!planOrigin && originSuggestions.length > 0" class="autocomplete">
+                  <button v-for="s in originSuggestions" :key="`${s.type}-${s.name}`" type="button"
+                    @click="selectOrigin(s)" class="autocomplete-item">
+                    <component :is="s.type === 'station' ? Bus : MapPin" :size="16" class="ac-icon" aria-hidden="true" />
+                    <span class="ac-text">
+                      <span class="ac-name">{{ s.name }}</span>
+                      <span v-if="s.subtext" class="ac-sub">{{ s.subtext }}</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Destinație -->
+              <div class="endpoint">
+                <div v-if="planDest" class="field field--filled">
+                  <span class="field-text">
+                    <span class="field-label">{{ t('fieldTo') }}</span>
+                    <span class="field-value">{{ planDest.name }}</span>
+                  </span>
+                  <button type="button" @click="clearDest" class="icon-btn" :aria-label="t('close')"><X :size="18" aria-hidden="true" /></button>
+                </div>
+                <label v-else class="field">
+                  <span class="field-text">
+                    <span class="field-label">{{ t('fieldTo') }}</span>
+                    <input v-model="planDestQuery" @input="debouncedDestInput"
+                      :placeholder="t('destinationPlaceholder')" class="field-input" autocomplete="off" />
+                  </span>
+                  <button v-if="planDestQuery" type="button" @click="clearDest" class="icon-btn" :aria-label="t('close')"><X :size="18" aria-hidden="true" /></button>
+                </label>
+                <div v-if="!planDest && destSuggestions.length > 0" class="autocomplete">
+                  <button v-for="s in destSuggestions" :key="`${s.type}-${s.name}`" type="button"
+                    @click="selectDest(s)" class="autocomplete-item">
+                    <component :is="s.type === 'station' ? Bus : MapPin" :size="16" class="ac-icon" aria-hidden="true" />
+                    <span class="ac-text">
+                      <span class="ac-name">{{ s.name }}</span>
+                      <span v-if="s.subtext" class="ac-sub">{{ s.subtext }}</span>
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
 
-            <!-- Destinație -->
-            <div class="endpoint">
-              <div v-if="planDest" class="field field--filled">
-                <span class="field-text">
-                  <span class="field-label">{{ t('fieldTo') }}</span>
-                  <span class="field-value">{{ planDest.name }}</span>
-                </span>
-                <button type="button" @click="clearDest" class="icon-btn" :aria-label="t('close')"><X :size="16" aria-hidden="true" /></button>
-              </div>
-              <label v-else class="field">
-                <span class="field-text">
-                  <span class="field-label">{{ t('fieldTo') }}</span>
-                  <input v-model="planDestQuery" @input="debouncedDestInput"
-                    :placeholder="t('destinationPlaceholder')" class="field-input" autocomplete="off" />
-                </span>
-                <button v-if="planDestQuery" type="button" @click="clearDest" class="icon-btn" :aria-label="t('close')"><X :size="16" aria-hidden="true" /></button>
-              </label>
-              <div v-if="!planDest && destSuggestions.length > 0" class="autocomplete">
-                <button v-for="s in destSuggestions" :key="`${s.type}-${s.name}`" type="button"
-                  @click="selectDest(s)" class="autocomplete-item">
-                  <component :is="s.type === 'station' ? Bus : MapPin" :size="16" class="ac-icon" aria-hidden="true" />
-                  <span class="ac-text">
-                    <span class="ac-name">{{ s.name }}</span>
-                    <span v-if="s.subtext" class="ac-sub">{{ s.subtext }}</span>
-                  </span>
-                </button>
-              </div>
-            </div>
+            <button type="button" class="swap-btn" @click="swapEndpoints" :aria-label="t('swapEndpoints')">
+              <ArrowUpDown :size="18" aria-hidden="true" />
+            </button>
           </div>
 
-          <button type="button" class="swap-btn" @click="swapEndpoints" :aria-label="t('swapEndpoints')">
-            <ArrowUpDown :size="18" aria-hidden="true" />
+          <!-- Când -->
+          <div class="segmented" role="group" :aria-label="t('when')">
+            <button type="button" :class="{ active: planMode === 'leaveNow' }" :aria-pressed="planMode === 'leaveNow'" @click="planMode = 'leaveNow'">{{ t('leaveNow') }}</button>
+            <button type="button" :class="{ active: planMode === 'departAt' }" :aria-pressed="planMode === 'departAt'" @click="planMode = 'departAt'">{{ t('departAt') }}</button>
+            <button type="button" :class="{ active: planMode === 'arriveBy' }" :aria-pressed="planMode === 'arriveBy'" @click="planMode = 'arriveBy'">{{ t('arriveBy') }}</button>
+          </div>
+
+          <div class="datetime-row">
+            <label class="field field--compact">
+              <span class="field-text">
+                <span class="field-label">{{ t('date') }}</span>
+                <input v-model="planDate" type="date" class="field-input" />
+              </span>
+            </label>
+            <label v-if="planMode !== 'leaveNow'" class="field field--compact">
+              <span class="field-text">
+                <span class="field-label">{{ planMode === 'arriveBy' ? t('arrivalTime') : t('departureTime') }}</span>
+                <input v-model="planTime" type="time" class="field-input" required />
+              </span>
+            </label>
+          </div>
+
+          <button type="button" @click="searchRoutes" :disabled="(!planOrigin && !planOriginQuery.trim()) || (!planDest && !planDestQuery.trim()) || (planMode !== 'leaveNow' && !planTime) || isSearching" class="btn-search-routes">
+            <span v-if="isSearching" class="spinner-small" aria-hidden="true"></span>
+            <Search v-else :size="18" aria-hidden="true" />
+            {{ isSearching ? t('searching') : t('searchTrips') }}
           </button>
+        </section>
+
+        <!-- Rezultate și stări -->
+        <div ref="resultsEl" class="plan-outcome">
+          <PanelSkeleton v-if="isSearching" variant="results" :label="t('searching')" :count="3" />
+
+          <PanelState
+            v-else-if="planError === 'server'"
+            tone="error"
+            retryable
+            :icon="ServerOff"
+            :title="t('planSearchErrorTitle')"
+            :text="t('planSearchError')"
+            @retry="searchRoutes"
+          />
+
+          <PanelState
+            v-else-if="planError === 'address'"
+            tone="warning"
+            :icon="MapPinOff"
+            :title="t('planAddressTitle')"
+            :text="t('planAddressError')"
+          />
+
+          <section v-else-if="planResults.length > 0" class="plan-results" :aria-label="t('selectedResults')">
+            <div class="results-header">
+              <span class="section-title">{{ planResults.length }} {{ planResults.length === 1 ? t('resultSingular') : t('selectedResults') }}</span>
+              <span class="results-sub">{{ planResults[0]?.originName }} → {{ planResults[0]?.destName }}</span>
+            </div>
+
+            <PlanResultCard
+              v-for="(result, idx) in planResults"
+              :key="idx"
+              :result="result"
+              :best="idx === 0"
+              :selected="selectedResultIdx === idx"
+              @select="selectPlanResult(result, idx)"
+              @show-map="emit('close')"
+            />
+          </section>
+
+          <PanelState
+            v-else-if="searchDone"
+            :icon="SearchX"
+            :title="t('noTripsFound')"
+            :text="t('tryDifferentTime')"
+          />
+
+          <PanelState
+            v-else-if="!planOrigin && !planDest"
+            :icon="Compass"
+            :title="t('tripPlanningTitle')"
+            :text="t('tripPlanningHint')"
+          />
         </div>
-
-        <!-- Când -->
-        <div class="segmented" role="group" :aria-label="t('when')">
-          <button type="button" :class="{ active: planMode === 'leaveNow' }" @click="planMode = 'leaveNow'">{{ t('leaveNow') }}</button>
-          <button type="button" :class="{ active: planMode === 'departAt' }" @click="planMode = 'departAt'">{{ t('departAt') }}</button>
-          <button type="button" :class="{ active: planMode === 'arriveBy' }" @click="planMode = 'arriveBy'">{{ t('arriveBy') }}</button>
-        </div>
-
-        <div class="datetime-row">
-          <label class="field field--compact">
-            <span class="field-text">
-              <span class="field-label">{{ t('date') }}</span>
-              <input v-model="planDate" type="date" class="field-input" />
-            </span>
-          </label>
-          <label v-if="planMode !== 'leaveNow'" class="field field--compact">
-            <span class="field-text">
-              <span class="field-label">{{ planMode === 'arriveBy' ? t('arrivalTime') : t('departureTime') }}</span>
-              <input v-model="planTime" type="time" class="field-input" required />
-            </span>
-          </label>
-        </div>
-
-        <button type="button" @click="searchRoutes" :disabled="(!planOrigin && !planOriginQuery.trim()) || (!planDest && !planDestQuery.trim()) || (planMode !== 'leaveNow' && !planTime) || isSearching" class="btn-search-routes">
-          <span v-if="isSearching" class="spinner-small spinner-small--light" aria-hidden="true"></span>
-          <Search v-else :size="18" aria-hidden="true" />
-          {{ isSearching ? t('searching') : t('searchTrips') }}
-        </button>
-      </section>
-
-      <!-- Rezultate -->
-      <section v-if="planResults.length > 0" class="plan-results" :aria-label="t('selectedResults')">
-        <div class="results-header">
-          <span class="section-title">{{ planResults.length }} {{ planResults.length === 1 ? t('resultSingular') : t('selectedResults') }}</span>
-          <span class="results-sub">{{ planOrigin?.name }} → {{ planDest?.name }}</span>
-        </div>
-
-        <button
-          v-for="(result, idx) in planResults"
-          :key="idx"
-          type="button"
-          class="result-card"
-          :class="{ selected: selectedResultIdx === idx }"
-          @click="selectedResultIdx = idx; selectPlanResult(result)"
-        >
-          <span class="result-top">
-            <span class="live-badge" v-if="result.minutesUntil <= 15">
-              {{ result.minutesUntil <= 0 ? t('now') : t('inMinutes', 'in {n} min', { n: result.minutesUntil }) }}
-            </span>
-            <span v-else class="result-when">{{ t('inMinutes', 'in {n} min', { n: result.minutesUntil }) }}</span>
-            <span v-if="idx === 0" class="result-tag">{{ t('fastest') }}</span>
-          </span>
-
-          <span class="result-times">
-            <span class="time">{{ result.departureTime }}</span>
-            <ArrowRight :size="18" class="time-arrow" aria-hidden="true" />
-            <span class="time">{{ result.arrivalTime }}</span>
-            <span class="duration">{{ tripDuration(result) }}</span>
-          </span>
-
-          <span class="result-legs">
-            <template v-if="result.walkToStartMinutes">
-              <span class="leg-walk"><Footprints :size="15" aria-hidden="true" />{{ result.walkToStartMinutes }}</span>
-              <ChevronRight :size="14" class="leg-sep" aria-hidden="true" />
-            </template>
-            <template v-if="result.type === 'direct'">
-              <span class="line-pill" :style="{ background: result.route1Color }">{{ result.route1Number }}</span>
-            </template>
-            <template v-else>
-              <template v-for="(segment, segmentIndex) in result.busSegments" :key="`${segment.routeId}-${segmentIndex}`">
-                <span class="line-pill" :style="{ background: segment.color }">{{ segment.routeNumber }}</span>
-                <ChevronRight v-if="segmentIndex < result.busSegments.length - 1" :size="14" class="leg-sep" aria-hidden="true" />
-              </template>
-            </template>
-            <template v-if="result.walkToEndMinutes">
-              <ChevronRight :size="14" class="leg-sep" aria-hidden="true" />
-              <span class="leg-walk"><Footprints :size="15" aria-hidden="true" />{{ result.walkToEndMinutes }}</span>
-            </template>
-          </span>
-
-          <span class="result-meta">
-            <template v-if="result.type === 'transfer'">
-              {{ formatTransferCount(result.busSegments.length - 1) }} · {{ getTransferLabel(result) }}
-            </template>
-            <template v-else>{{ t('directRoute') }} · {{ result.stationsBetween }} {{ t('stations') }}</template>
-          </span>
-
-          <span v-if="selectedResultIdx === idx && (result.walkToStartMinutes || result.walkToEndMinutes)" class="result-steps">
-            <span v-if="result.walkToStartMinutes" class="step">
-              {{ t('walkToStation') }} <strong>{{ result.boardingStation.name }}</strong> ({{ result.walkToStartMinutes }} {{ t('minutes') }}).
-            </span>
-            <span v-if="result.walkToEndMinutes" class="step">
-              {{ t('afterAlightingAt') }} <strong>{{ result.alightingStation.name }}</strong>, {{ t('walkMore') }} {{ result.walkToEndMinutes }} {{ t('minutes') }} {{ t('toDestination') }}
-            </span>
-          </span>
-        </button>
-      </section>
-
-      <div v-else-if="searchDone" class="center-state">
-        <SearchX :size="28" aria-hidden="true" />
-        <p>{{ t('noTripsFound') }}</p>
-        <p class="hint-text">{{ t('tryDifferentTime') }}</p>
-      </div>
-
-      <div v-else-if="!planOrigin && !planDest" class="empty-hero">
-        <Compass :size="36" class="empty-hero-icon" aria-hidden="true" />
-        <h3>{{ t('tripPlanningTitle') }}</h3>
-        <p>{{ t('tripPlanningHint') }}</p>
-      </div>
+      </template>
     </div>
 
   </aside>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import apiService, { type Route, type Station, type StationScheduleEntry } from '@/services/apiService'
 import { useLanguage } from '@/composables/useLanguage'
 import { useLiveBusesStore } from '@/stores/liveBuses'
 import { useStatistics } from '@/composables/useStatistics'
 import { useRecentSearches } from '@/composables/useRecentSearches'
-import { searchAddresses, getTypeIcon } from '@/services/geocodingService'
+import { searchAddresses } from '@/services/geocodingService'
+import PanelSkeleton from '@/components/sidebar/PanelSkeleton.vue'
+import PanelState from '@/components/sidebar/PanelState.vue'
+import PlanResultCard from '@/components/sidebar/PlanResultCard.vue'
+import { expectList, isServerFailure, withTimeout } from '@/components/sidebar/requests'
 import {
-  AlertTriangle, ArrowRight, ArrowUpDown, Bus, BusFront, Check, ChevronRight, Clock, Compass,
-  Footprints, Map as MapIcon, MapPin, Route as RouteIcon, Search, SearchX, X
+  ArrowUpDown, Bus, BusFront, CalendarX2, ChevronDown, Clock, Compass,
+  Map as MapIcon, MapPin, MapPinned, MapPinOff, Route as RouteIcon, Search, SearchX, ServerOff, WifiOff, X
 } from 'lucide-vue-next'
 
 // Props
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   allStations?: Station[]
-}>()
+  stationsStatus?: 'loading' | 'ready' | 'error'
+}>(), {
+  allStations: () => [],
+  stationsStatus: 'ready'
+})
 
 const { t } = useLanguage()
 
@@ -371,6 +451,9 @@ const { addRecentSearch } = useRecentSearches()
 const emit = defineEmits<{
   routeSelected: [routeId: number, stations: Station[]]
   planSelected: [plan: PlanResult]
+  locationSelected: [location: { lat: number; lon: number; name: string }]
+  retryStations: []
+  close: []
 }>()
 
 // ===================== TABS =====================
@@ -383,65 +466,104 @@ const tabs = computed(() => [
 ])
 
 watch(activeTab, (newTab) => {
-  if (newTab !== 'routes' && selectedRouteId.value !== null) {
-    selectedRouteId.value = null
-    currentStations.value = []
-    emit('routeSelected', 0, [])
-  }
+  if (newTab !== 'routes' && selectedRouteId.value !== null) deselectRoute()
 })
 
 // ===================== TAB: TRASEE =====================
+const ROUTES_CACHE_KEY = 'routesList.v2'
+const ROUTES_CACHE_TTL_MS = 30 * 60 * 1000
+
 const routes = ref<Route[]>([])
 const loading = ref(true)
-const error = ref<string | null>(null)
+const routesError = ref(false)
+const routesStale = ref(false) // lista salvată, pentru că serverul nu răspunde
 const selectedRouteId = ref<number | null>(null)
 const currentStations = ref<Station[]>([])
 const loadingStations = ref(false)
+const routeStationsError = ref(false)
 const stationsCache = new Map<number, Station[]>()
+
+const readCachedRoutes = (): { list: Route[]; fresh: boolean } | null => {
+  try {
+    const list = JSON.parse(localStorage.getItem(ROUTES_CACHE_KEY) ?? 'null')
+    if (!Array.isArray(list) || list.length === 0) return null
+    const savedAt = Number(localStorage.getItem(`${ROUTES_CACHE_KEY}.ts`))
+    return { list, fresh: Date.now() - savedAt < ROUTES_CACHE_TTL_MS }
+  } catch {
+    return null
+  }
+}
 
 const loadRoutes = async () => {
   loading.value = true
-  error.value = null
+  routesError.value = false
+  routesStale.value = false
+  const cached = readCachedRoutes()
+  if (cached?.fresh) {
+    routes.value = cached.list
+    loading.value = false
+    return
+  }
   try {
-    const cachedList = localStorage.getItem('routesList.v2')
-    const cachedTs   = localStorage.getItem('routesList.v2.ts')
-    if (cachedList && cachedTs && Date.now() - parseInt(cachedTs) < 30 * 60 * 1000) {
-      routes.value = JSON.parse(cachedList)
-      return
+    routes.value = expectList(await withTimeout(apiService.getRoutes()))
+    if (routes.value.length > 0) {
+      localStorage.setItem(ROUTES_CACHE_KEY, JSON.stringify(routes.value))
+      localStorage.setItem(`${ROUTES_CACHE_KEY}.ts`, Date.now().toString())
     }
-    routes.value = await apiService.getRoutes()
-    localStorage.setItem('routesList.v2', JSON.stringify(routes.value))
-    localStorage.setItem('routesList.v2.ts', Date.now().toString())
   } catch {
-    error.value = 'Nu s-au putut încărca traseele. Verifică dacă API-ul rulează.'
+    if (cached) {
+      routes.value = cached.list
+      routesStale.value = true
+    } else {
+      routesError.value = true
+    }
   } finally {
     loading.value = false
   }
 }
 
+const deselectRoute = () => {
+  selectedRouteId.value = null
+  currentStations.value = []
+  loadingStations.value = false
+  routeStationsError.value = false
+  emit('routeSelected', 0, [])
+}
+
+const loadRouteStations = async (routeId: number) => {
+  routeStationsError.value = false
+  const cached = stationsCache.get(routeId)
+  if (cached) {
+    currentStations.value = cached
+    loadingStations.value = false
+    emit('routeSelected', routeId, cached)
+    return
+  }
+  currentStations.value = []
+  loadingStations.value = true
+  try {
+    const stations = expectList(await withTimeout(apiService.getRouteStations(routeId)))
+    stationsCache.set(routeId, stations)
+    if (selectedRouteId.value !== routeId) return // între timp s-a ales altă linie
+    currentStations.value = stations
+    emit('routeSelected', routeId, stations)
+  } catch {
+    if (selectedRouteId.value !== routeId) return
+    routeStationsError.value = true
+    emit('routeSelected', 0, [])
+  } finally {
+    if (selectedRouteId.value === routeId) loadingStations.value = false
+  }
+}
+
 const selectRoute = async (routeId: number) => {
   if (selectedRouteId.value === routeId) {
-    selectedRouteId.value = null
-    currentStations.value = []
-    emit('routeSelected', 0, [])
+    deselectRoute()
     return
   }
   recordRouteUsage(routeId)
   selectedRouteId.value = routeId
-  if (stationsCache.has(routeId)) {
-    currentStations.value = stationsCache.get(routeId)!
-    emit('routeSelected', routeId, currentStations.value)
-    return
-  }
-  loadingStations.value = true
-  try {
-    const stations = await apiService.getRouteStations(routeId)
-    stationsCache.set(routeId, stations)
-    currentStations.value = stations
-    emit('routeSelected', routeId, stations)
-  } finally {
-    loadingStations.value = false
-  }
+  await loadRouteStations(routeId)
 }
 
 // ===================== TAB: ORAR =====================
@@ -459,9 +581,26 @@ const selectedScheduleStation = ref<Station | null>(null)
 const filteredScheduleStations = ref<Station[]>([])
 const scheduleETAs = ref<ETAItem[]>([])
 const loadingSchedule = ref(false)
+const scheduleError = ref(false)
 let countdownTimer: number | null = null
+let scheduleRequest = 0
+
+const stopCountdown = () => {
+  if (countdownTimer) clearInterval(countdownTimer)
+  countdownTimer = null
+}
+
+/** Anulează răspunsul în zbor și golește tabela. */
+const resetSchedule = () => {
+  scheduleRequest++
+  stopCountdown()
+  scheduleETAs.value = []
+  loadingSchedule.value = false
+  scheduleError.value = false
+}
 
 const onScheduleInput = () => {
+  if (selectedScheduleStation.value) resetSchedule()
   selectedScheduleStation.value = null
   const q = scheduleQuery.value.toLowerCase().trim()
   filteredScheduleStations.value = q && props.allStations
@@ -478,13 +617,22 @@ const selectScheduleStation = async (station: Station) => {
     type: 'station',
     result: { name: station.name, lat: station.latitude, lon: station.longitude, stationId: station.id }
   })
+  await loadSchedule(station)
+}
+
+const loadSchedule = async (station: Station) => {
+  resetSchedule()
+  const request = scheduleRequest
   loadingSchedule.value = true
   try {
-    const schedule = await apiService.getStationSchedule(station.id)
+    const schedule = expectList(await withTimeout(apiService.getStationSchedule(station.id)))
+    if (request !== scheduleRequest) return
     buildETAs(schedule)
     startCountdown()
+  } catch {
+    if (request === scheduleRequest) scheduleError.value = true
   } finally {
-    loadingSchedule.value = false
+    if (request === scheduleRequest) loadingSchedule.value = false
   }
 }
 
@@ -504,7 +652,7 @@ const buildETAs = (schedule: StationScheduleEntry[]) => {
     etas.push({
       routeNumber: entry.routeNumber,
       routeName:   entry.routeName,
-      direction:   entry.direction || (entry.directionId === 0 ? 'Dus' : 'Întors'),
+      direction:   entry.direction || (entry.directionId === 0 ? t('planOutbound') : t('planReturn')),
       arrivalTime: Date.now() + diffSeconds * 1000,
       countdown:   diffSeconds,
       color:       entry.routeColor || '#3b82f6',
@@ -525,16 +673,24 @@ const startCountdown = () => {
 
 const formatETA = (seconds: number): string => {
   if (seconds < 60) return `${seconds}s`
-  const m = Math.floor(seconds / 60)
-  return m === 1 ? '1 min' : `${m} min`
+  return `${Math.floor(seconds / 60)} min`
+}
+
+const formatClock = (timestamp: number): string => {
+  const date = new Date(timestamp)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
 const clearSchedule = () => {
   scheduleQuery.value = ''
   selectedScheduleStation.value = null
   filteredScheduleStations.value = []
-  scheduleETAs.value = []
-  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
+  resetSchedule()
+}
+
+const showStationOnMap = (station: Station) => {
+  emit('locationSelected', { lat: station.latitude, lon: station.longitude, name: station.name })
+  emit('close')
 }
 
 // ===================== TAB: PLANIFICARE =====================
@@ -553,7 +709,6 @@ interface Suggestion {
   lat: number
   lon: number
   stationId?: number
-  icon?: string        // type icon from geocoding service
   subtext?: string     // suburb / city line
 }
 
@@ -607,6 +762,7 @@ const destSuggestions   = ref<Suggestion[]>([])
 const planResults       = ref<PlanResult[]>([])
 const isSearching       = ref(false)
 const searchDone        = ref(false)
+const planError         = ref<'server' | 'address' | null>(null)
 
 // Haversine distance in meters
 const haversineM = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
@@ -654,7 +810,6 @@ const geocode = async (query: string): Promise<Suggestion[]> => {
     name: r.displayName,
     lat: r.lat,
     lon: r.lon,
-    icon: getTypeIcon(r.type),
     subtext: [r.addressDetails.suburb, r.addressDetails.city].filter(Boolean).join(', ') || undefined
   }))
 }
@@ -697,7 +852,7 @@ const debouncedDestInput = () => {
 }
 
 const selectOrigin = (s: Suggestion) => {
-  planOrigin.value = s; planOriginQuery.value = ''; originSuggestions.value = []
+  planOrigin.value = s; planOriginQuery.value = ''; originSuggestions.value = []; planError.value = null
   addRecentSearch({
     query: s.name,
     type: s.type === 'station' ? 'station' : 'address',
@@ -705,15 +860,15 @@ const selectOrigin = (s: Suggestion) => {
   })
 }
 const selectDest = (s: Suggestion) => {
-  planDest.value = s; planDestQuery.value = ''; destSuggestions.value = []
+  planDest.value = s; planDestQuery.value = ''; destSuggestions.value = []; planError.value = null
   addRecentSearch({
     query: s.name,
     type: s.type === 'station' ? 'station' : 'address',
     result: { name: s.name, lat: s.lat, lon: s.lon, stationId: s.stationId }
   })
 }
-const clearOrigin  = () => { planOrigin.value = null; planOriginQuery.value = ''; originSuggestions.value = [] }
-const clearDest    = () => { planDest.value = null;   planDestQuery.value = '';   destSuggestions.value = [] }
+const clearOrigin  = () => { planOrigin.value = null; planOriginQuery.value = ''; originSuggestions.value = []; planError.value = null }
+const clearDest    = () => { planDest.value = null;   planDestQuery.value = '';   destSuggestions.value = [];   planError.value = null }
 
 // Inversează plecarea cu destinația (și textele căutate)
 const swapEndpoints = () => {
@@ -729,17 +884,6 @@ const swapEndpoints = () => {
 
 // Varianta selectată din listă (evidențiată, cu pașii afișați)
 const selectedResultIdx = ref<number | null>(null)
-
-// Durata călătoriei din orele "HH:MM" (trece peste miezul nopții)
-const tripDuration = (result: PlanResult): string => {
-  const toMin = (hhmm: string) => {
-    const [h, m] = hhmm.split(':').map(Number)
-    return (h ?? 0) * 60 + (m ?? 0)
-  }
-  let minutes = toMin(result.arrivalTime) - toMin(result.departureTime)
-  if (minutes < 0) minutes += 24 * 60
-  return `${minutes} min`
-}
 
 const resolveTextQueryToLocation = async (query: string): Promise<Suggestion | null> => {
   const q = normalizeAddressInput(query)
@@ -814,13 +958,24 @@ const buildDepartureDateTime = (time: string) => {
 let currentSearchId = 0
 
 const searchRoutes = async () => {
-  const hasLocations = await ensurePlanLocationsResolved()
-  if (!hasLocations) return
+  if (isSearching.value) return
 
   const mySearchId = ++currentSearchId
   isSearching.value = true; searchDone.value = false; planResults.value = []; selectedResultIdx.value = null
+  planError.value = null
 
   try {
+    // Fără lista de stații nu există călătorii: spune asta, nu „0 rezultate”.
+    if (!props.allStations.length) {
+      planError.value = 'server'
+      if (props.stationsStatus !== 'loading') emit('retryStations')
+      return
+    }
+    if (!(await ensurePlanLocationsResolved())) {
+      planError.value = 'address'
+      return
+    }
+
     const origin = planOrigin.value!, dest = planDest.value!
     const now = new Date()
     const nowMin = now.getHours() * 60 + now.getMinutes()
@@ -874,6 +1029,8 @@ const searchRoutes = async () => {
     // Map: cheie_ruta → cel mai bun rezultat (walking minim)
     const bestByRoute = new Map<string, PlanResult>()
     const attemptedPairs = new Set<string>()
+    let serverReached = false
+    let serverFailed = false
     const expansionStages = origin.type === 'station' || dest.type === 'station' ? [6, 12] : [6, 12, 20]
 
     for (const stageSize of expansionStages) {
@@ -909,7 +1066,9 @@ const searchRoutes = async () => {
               const adjustedArrivalMin = targetArrivalMin - walkEndMin
               apiOptions = { mode: 'arriveBy', dateTime: buildDepartureDateTime(minutesToStr(Math.max(0, adjustedArrivalMin))) }
             }
-            const routes = await apiService.calculateRouteAlternatives(boarding.id, alighting.id, apiOptions)
+            const routes = expectList(await withTimeout(
+              apiService.calculateRouteAlternatives(boarding.id, alighting.id, apiOptions)))
+            serverReached = true
 
             for (const route of routes) {
               const busSegments = (route.segments as any[]).filter(s => s.type === 'bus')
@@ -1020,6 +1179,8 @@ const searchRoutes = async () => {
               }
             }
           } catch (err: any) {
+            if (isServerFailure(err)) serverFailed = true
+            else serverReached = true
             const status = err?.response?.status
             if (status && status !== 400 && status !== 404) {
               console.warn(`Route search error (${status}) for pair ${boarding.id} → ${alighting.id}:`, err?.response?.data?.message || err.message)
@@ -1028,6 +1189,8 @@ const searchRoutes = async () => {
         })
       ))
 
+      // Niciun răspuns de la server: nu mai lansa sutele de perechi rămase.
+      if (serverFailed && !serverReached) break
       if (bestByRoute.size >= 6) break
     }
 
@@ -1044,44 +1207,38 @@ const searchRoutes = async () => {
     })
     if (currentSearchId !== mySearchId) return // superseded by a newer search
     planResults.value = results.slice(0, 8)
+    if (!results.length && serverFailed) {
+      planError.value = 'server'
+      return
+    }
     searchDone.value = true
+    await revealResults()
   } catch (err) {
     console.error('Route search failed:', err)
-    searchDone.value = true
+    planError.value = 'server'
   } finally {
     isSearching.value = false
   }
 }
 
-const selectPlanResult = (result: PlanResult) => {
+const selectPlanResult = (result: PlanResult, index: number) => {
+  selectedResultIdx.value = index
   incrementTrips()
   emit('planSelected', result)
 }
 
-const getTransferLabel = (result: PlanResult) => {
-  const transferStops = result.busSegments
-    .slice(0, -1)
-    .map(segment => segment.endStationName)
-    .filter(Boolean)
-
-  if (!transferStops.length) {
-    return result.transferStation?.name ?? ''
-  }
-
-  if (transferStops.length === 1) {
-    return transferStops[0]
-  }
-
-  return transferStops.join(' → ')
-}
-
-const formatTransferCount = (count: number) => {
-  return `${count} ${count === 1 ? t('transferLabel') : t('transfersPlural')}`
+// Pe ecrane mici rezultatele apar sub formular: derulează până la ele.
+const contentEl = ref<HTMLElement | null>(null)
+const resultsEl = ref<HTMLElement | null>(null)
+const revealResults = async () => {
+  await nextTick()
+  if (!contentEl.value || !resultsEl.value) return
+  contentEl.value.scrollTo?.({ top: resultsEl.value.offsetTop - 12, behavior: 'smooth' })
 }
 
 // ===================== LIFECYCLE =====================
 onMounted(loadRoutes)
-onUnmounted(() => { if (countdownTimer) clearInterval(countdownTimer) })
+onUnmounted(stopCountdown)
 
 const openPlanTab = () => { activeTab.value = 'plan' }
 
@@ -1108,7 +1265,7 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--bg-primary);
+  background: var(--bg-secondary);
   border-right: 1px solid var(--border-primary);
   overflow: hidden;
   font-family: var(--font-sans);
@@ -1123,91 +1280,117 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   gap: 10px;
   min-height: 76px;
   /* loc pentru butonul de ascundere a panoului (fix, stânga sus) */
-  padding: 16px 16px 16px 72px;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 16px 16px 12px 72px;
+  background: var(--bg-primary);
   flex-shrink: 0;
 }
 
 .brand-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--bg-inverse);
-  color: var(--text-inverse);
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-right: auto;
 }
 
 .brand-name {
   font-family: var(--font-display);
   font-weight: var(--fw-heavy);
   font-size: 20px;
+  line-height: 1.1;
   letter-spacing: -0.02em;
 }
 
-.sidebar-header .live-badge {
-  margin-left: auto;
+.brand-sub {
+  font-size: 12px;
+  font-weight: var(--fw-semibold);
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+
+.close-panel {
+  display: none;
 }
 
 /* ===== TABS ===== */
 .tab-bar {
   display: flex;
   gap: 4px;
-  padding: 8px 12px 0;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 12px 12px;
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-primary);
   flex-shrink: 0;
 }
 
 .tab-btn {
-  flex: 1;
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 44px;
   padding: 0 8px;
-  border: none;
-  border-bottom: 3px solid transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   background: none;
   color: var(--text-secondary);
   font: inherit;
   font-size: 14px;
   font-weight: var(--fw-bold);
+  white-space: nowrap;
   cursor: pointer;
   transition: var(--transition-colors);
 }
 
 .tab-btn:hover {
+  background: var(--bg-tertiary);
   color: var(--text-primary);
 }
 
 .tab-btn.active {
-  color: var(--text-primary);
-  border-bottom-color: var(--text-primary);
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
 }
 
 .tab-btn:focus-visible {
   outline: none;
   box-shadow: var(--ring-focus);
-  border-radius: 8px 8px 0 0;
 }
 
 /* ===== CONTENT ===== */
 .tab-content {
+  position: relative;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 20px 16px 24px;
+  padding: 16px 12px calc(24px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.tab-content > * {
+  flex-shrink: 0;
 }
 
 .section-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 12px;
   font-weight: var(--fw-bold);
   letter-spacing: 0.06em;
@@ -1219,8 +1402,7 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   font-variant-numeric: tabular-nums;
 }
 
-.section-hint,
-.hint-text {
+.section-hint {
   margin: 0;
   font-size: 14px;
   color: var(--text-secondary);
@@ -1247,18 +1429,22 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 }
 
 .field--search {
-  min-height: 48px;
-  background: var(--bg-secondary);
+  min-height: 52px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
 }
 
 .field--filled {
   cursor: default;
-  background: var(--bg-secondary);
+  background: var(--accent-primary-soft);
+  border-color: transparent;
 }
 
 .field--compact {
   flex: 1;
+  min-width: 0;
   min-height: 52px;
+  padding: 6px 6px 6px 10px;
 }
 
 .field-icon {
@@ -1282,7 +1468,7 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 
 .field-value {
   font-size: 15px;
-  font-weight: var(--fw-semibold);
+  font-weight: var(--fw-bold);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1295,10 +1481,11 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   border: none;
   background: transparent;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px; /* sub 16px iOS mărește pagina la focus */
   font-weight: var(--fw-semibold);
   color: var(--text-primary);
   outline: none;
+  text-overflow: ellipsis;
 }
 
 .field-input::placeholder {
@@ -1306,12 +1493,17 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   font-weight: var(--fw-normal);
 }
 
+:global(.dark .sidebar input[type='date']),
+:global(.dark .sidebar input[type='time']) {
+  color-scheme: dark;
+}
+
 .icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
   display: flex;
@@ -1325,11 +1517,16 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   color: var(--text-primary);
 }
 
-/* ===== AUTOCOMPLETE ===== */
-.search-box {
-  position: relative;
+.icon-btn:focus-visible,
+.swap-btn:focus-visible,
+.segmented button:focus-visible,
+.btn-search-routes:focus-visible,
+.map-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
 }
 
+/* ===== AUTOCOMPLETE ===== */
 .autocomplete {
   margin-top: 6px;
   border: 1px solid var(--border-primary);
@@ -1344,7 +1541,7 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   padding: 8px 12px;
   border: none;
   border-bottom: 1px solid var(--border-subtle);
@@ -1361,7 +1558,7 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 
 .autocomplete-item:hover,
 .autocomplete-item:focus-visible {
-  background: var(--bg-secondary);
+  background: var(--accent-primary-soft);
   outline: none;
 }
 
@@ -1391,17 +1588,24 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-sm);
 }
 
 .plan-title {
   margin: 0;
-  font-size: 22px;
-  font-weight: var(--fw-bold);
+  font-size: 24px;
+  font-weight: var(--fw-heavy);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
 .endpoints {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: stretch;
 }
 
@@ -1410,14 +1614,14 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 24px 0;
+  padding: 23px 0;
 }
 
 .rail-start {
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  border: 2px solid var(--text-primary);
+  border: 3px solid var(--accent-primary);
 }
 
 .rail-line {
@@ -1427,9 +1631,9 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 }
 
 .rail-end {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
   background: var(--text-primary);
 }
 
@@ -1447,7 +1651,7 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   height: 44px;
   flex-shrink: 0;
   border: 1px solid var(--border-primary);
-  border-radius: var(--radius-md);
+  border-radius: 50%;
   background: var(--bg-primary);
   color: var(--text-primary);
   display: flex;
@@ -1470,8 +1674,9 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 
 .segmented button {
   flex: 1;
-  min-height: 40px;
-  padding: 0 6px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 4px;
   border: none;
   border-radius: 7px;
   background: transparent;
@@ -1479,13 +1684,14 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   font: inherit;
   font-size: 13px;
   font-weight: var(--fw-bold);
+  line-height: 1.2;
   cursor: pointer;
 }
 
 .segmented button.active {
   background: var(--bg-primary);
   color: var(--text-primary);
-  box-shadow: var(--shadow-xs), 0 1px 2px rgba(22, 24, 29, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 
 .datetime-row {
@@ -1498,13 +1704,13 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 48px;
+  min-height: 52px;
   border: none;
   border-radius: var(--radius-md);
   background: var(--accent-primary);
   color: var(--text-on-accent);
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: var(--fw-bold);
   cursor: pointer;
   transition: var(--transition-colors);
@@ -1515,8 +1721,22 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 }
 
 .btn-search-routes:disabled {
-  opacity: 0.45;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
   cursor: not-allowed;
+}
+
+.spinner-small {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--border-secondary);
+  border-top-color: var(--text-primary);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 /* ===== RESULTS ===== */
@@ -1530,127 +1750,36 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding: 0 2px;
 }
 
 .results-sub {
   font-size: 13px;
   color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.result-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  padding: 14px 16px;
+/* ===== LISTS (trasee, plecări) ===== */
+.card-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-lg);
   background: var(--bg-primary);
-  color: var(--text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s ease;
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
 }
 
-.result-card:hover {
-  border-color: var(--border-secondary);
-}
-
-.result-card.selected {
-  border: 2px solid var(--text-primary);
-  padding: 13px 15px;
-}
-
-.result-card:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
-.result-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.result-when {
-  font-size: 13px;
-  font-weight: var(--fw-semibold);
-  color: var(--text-secondary);
-}
-
-.result-tag {
-  font-size: 13px;
-  font-weight: var(--fw-bold);
-  color: var(--color-success);
-}
-
-.result-times {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.result-times .time {
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: var(--fw-bold);
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.time-arrow {
-  color: var(--text-tertiary);
-  align-self: center;
-}
-
-.duration {
-  margin-left: auto;
-  font-size: 15px;
-  font-weight: var(--fw-bold);
-}
-
-.result-legs {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.leg-walk {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 13px;
-  font-weight: var(--fw-semibold);
-  color: var(--text-secondary);
-}
-
-.leg-sep {
-  color: var(--border-secondary);
-}
-
-.result-meta {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.result-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 10px;
+.card-list > li + li {
   border-top: 1px solid var(--border-subtle);
-  font-size: 14px;
-  line-height: 1.45;
 }
 
 /* ===== ROUTES TAB ===== */
-.routes-section {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.route-row.active {
+  box-shadow: inset 4px 0 0 var(--line-color);
 }
 
 .route-item {
@@ -1658,10 +1787,9 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 48px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  min-height: 56px;
+  padding: 10px 12px;
+  border: none;
   background: none;
   font: inherit;
   text-align: left;
@@ -1673,22 +1801,32 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   background: var(--bg-secondary);
 }
 
-.route-item.active {
-  border-color: var(--text-primary);
-  background: var(--bg-secondary);
+.route-item:focus-visible {
+  outline: none;
+  box-shadow: inset var(--ring-focus);
 }
 
 .route-item .line-pill {
-  min-width: 40px;
+  min-width: 46px;
+  font-size: 16px;
 }
 
 .route-name {
   flex: 1;
+  min-width: 0;
   font-size: 14px;
   font-weight: var(--fw-semibold);
+  line-height: 1.35;
 }
 
-.route-check {
+.route-chevron {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  transition: transform 0.2s ease;
+}
+
+.route-row.active .route-chevron {
+  transform: rotate(180deg);
   color: var(--text-primary);
 }
 
@@ -1696,8 +1834,7 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
+  padding: 4px 16px 14px;
 }
 
 .stations-list {
@@ -1718,15 +1855,20 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 .station-row::before {
   content: '';
   position: absolute;
-  left: 5px;
+  left: 4px;
   top: 0;
   bottom: 0;
-  width: 2px;
-  background: var(--border-primary);
+  width: 4px;
+  background: var(--line-color);
 }
 
 .station-row:first-child::before { top: 50%; }
 .station-row:last-child::before { bottom: 50%; }
+
+.station-row:first-child,
+.station-row:last-child {
+  font-weight: var(--fw-bold);
+}
 
 .station-dot {
   position: relative;
@@ -1735,8 +1877,25 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   flex-shrink: 0;
   box-sizing: border-box;
   border-radius: 50%;
-  border: 3px solid var(--text-primary);
+  border: 3px solid var(--line-color);
   background: var(--bg-primary);
+}
+
+/* Pe telefon panoul acoperă harta: buton ca s-o dezvăluie */
+.map-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: var(--fw-bold);
+  cursor: pointer;
 }
 
 /* ===== SCHEDULE TAB ===== */
@@ -1748,12 +1907,24 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 
 .board-header {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 16px;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 10px 14px 16px;
   border-radius: var(--radius-lg);
   background: #16181d;
   color: #fff;
+}
+
+:global(.dark .sidebar .board-header) {
+  background: var(--bg-tertiary);
+}
+
+.board-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .board-eyebrow {
@@ -1766,28 +1937,32 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 
 .board-title {
   margin: 0;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: var(--fw-heavy);
+  line-height: 1.15;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
-.departures {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.board-map,
+.board-map:hover {
+  color: #fff;
+}
+
+.board-map:hover {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .departure {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-height: 64px;
   padding: 10px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
+}
+
+.departure.next {
+  background: var(--accent-primary-soft);
 }
 
 .departure-info {
@@ -1800,6 +1975,7 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 .departure-dest {
   font-weight: var(--fw-bold);
   font-size: 15px;
+  line-height: 1.3;
 }
 
 .departure-sub {
@@ -1810,10 +1986,18 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   text-overflow: ellipsis;
 }
 
+.departure-when {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
 .departure-time {
   font-family: var(--font-display);
   font-size: 20px;
   font-weight: var(--fw-heavy);
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1821,84 +2005,10 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   color: var(--live-ink);
 }
 
-/* ===== STATES ===== */
-.center-state,
-.empty-hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 32px 16px;
-  text-align: center;
+.departure-clock {
+  font-size: 12px;
   color: var(--text-secondary);
-}
-
-.center-state p,
-.empty-hero p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.empty-hero h3 {
-  margin: 4px 0 0;
-  font-size: 18px;
-  color: var(--text-primary);
-}
-
-.empty-hero-icon {
-  color: var(--text-tertiary);
-}
-
-.error-state {
-  color: var(--color-danger);
-}
-
-.btn-secondary-sm {
-  min-height: 40px;
-  padding: 0 16px;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font: inherit;
-  font-weight: var(--fw-bold);
-  cursor: pointer;
-}
-
-.spinner,
-.spinner-small {
-  border-radius: 50%;
-  border: 3px solid var(--border-primary);
-  border-top-color: var(--text-primary);
-  animation: spin 0.8s linear infinite;
-}
-
-.spinner { width: 28px; height: 28px; }
-.spinner-small { width: 16px; height: 16px; border-width: 2px; display: inline-block; }
-.spinner-small--light { border-color: rgba(255, 255, 255, 0.35); border-top-color: #fff; }
-
-.loading-small {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.slide-down-enter-active,
-.slide-down-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-.slide-down-enter-from,
-.slide-down-leave-to {
-  opacity: 0;
-  transform: translateY(-6px);
+  font-variant-numeric: tabular-nums;
 }
 
 .sr-only {
@@ -1908,5 +2018,26 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* ===== PHONE ===== */
+@media (max-width: 767px) {
+  /* Butonul de pe hartă e sub panou: închidem din antet */
+  .sidebar-header {
+    min-height: 64px;
+    padding: 12px 8px 10px 12px;
+  }
+
+  .close-panel,
+  .map-btn {
+    display: flex;
+  }
+}
+
+/* Telefoane foarte înguste: doar textul în file */
+@media (max-width: 340px) {
+  .tab-btn :deep(svg) {
+    display: none;
+  }
 }
 </style>

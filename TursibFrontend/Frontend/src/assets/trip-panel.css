@@ -21,16 +21,18 @@
 }
 
 .trip-panel__header {
+  position: relative;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
-  padding: 12px 8px 12px 16px;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 10px 8px 10px 16px;
+  border-bottom: 1px solid var(--border-primary);
 }
 
 .trip-panel__title {
   margin: 0;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: var(--fw-bold);
 }
 
@@ -53,7 +55,14 @@
   color: var(--text-primary);
 }
 
+.trip-panel__close:focus-visible,
+.trip-panel__toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+
 .trip-panel__body {
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 16px;
@@ -66,7 +75,11 @@
 .trip-summary {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--accent-primary-soft);
 }
 
 .trip-summary__times {
@@ -74,8 +87,9 @@
   align-items: baseline;
   gap: 8px;
   font-family: var(--font-display);
-  font-size: 26px;
-  font-weight: var(--fw-bold);
+  font-size: 28px;
+  font-weight: var(--fw-heavy);
+  line-height: 1.15;
   letter-spacing: -0.02em;
 }
 
@@ -238,7 +252,7 @@
 
 .trip-panel__toggle {
   align-self: flex-start;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0;
   border: none;
   background: none;
@@ -270,5 +284,22 @@
     max-width: none;
     max-height: 60dvh;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+
+  /* Mâner de foaie */
+  .trip-panel__header {
+    padding-top: 18px;
+  }
+
+  .trip-panel__header::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: var(--border-secondary);
   }
 }

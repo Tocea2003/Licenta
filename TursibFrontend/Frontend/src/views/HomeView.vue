@@ -5,6 +5,7 @@ import Sidebar from '../components/Sidebar.vue'
 import MapView from '../components/MapView.vue'
 import BottomNav from '@/components/BottomNav.vue'
 import apiService, { type Station } from '../services/apiService'
+import { expectList, withTimeout } from '@/components/sidebar/requests'
 import type { PlanResult } from '../components/Sidebar.vue'
 
 const selectedStations = ref<Station[]>([])
@@ -53,10 +54,21 @@ const routeColors: Record<number, string> = {
   3: '#00AA00'   // Linia 2 - Verde
 }
 
+const stationsStatus = ref<'loading' | 'ready' | 'error'>('loading')
+let stationsInFlight = false
+
 const loadAllStations = async () => {
+  if (stationsInFlight) return
+  stationsInFlight = true
+  stationsStatus.value = 'loading'
   try {
-    allStations.value = await apiService.getStations()
-  } catch {}
+    allStations.value = expectList(await withTimeout(apiService.getStations()))
+    stationsStatus.value = 'ready'
+  } catch {
+    stationsStatus.value = 'error'
+  } finally {
+    stationsInFlight = false
+  }
 }
 
 const handleRouteSelected = (routeId: number, stations: Station[]) => {
@@ -107,12 +119,13 @@ const handleSidebarToggle = (visible: boolean) => {
 const closeSidebarOnMobile = () => {
   if (window.innerWidth < 768) {
     sidebarVisible.value = false
-    mapRef.value?.setSidebarOpen(false)
   }
 }
 
 // Watch pentru schimbări în vizibilitatea sidebar-ului
-watch(sidebarVisible, () => {
+watch(sidebarVisible, (visible) => {
+  // Butonul de pe hartă trebuie să știe și când panoul e deschis/închis de aici
+  mapRef.value?.setSidebarOpen?.(visible)
   // Single call after the sidebar CSS transition ends (~350ms)
   setTimeout(() => {
     if (mapRef.value && typeof mapRef.value.invalidateSize === 'function') {
@@ -141,6 +154,10 @@ onMounted(() => {
       class="sidebar"
       :class="{ 'sidebar-hidden': !sidebarVisible, 'sidebar-visible': sidebarVisible }"
       :all-stations="allStations"
+      :stations-status="stationsStatus"
+      :inert="!sidebarVisible"
+      @retry-stations="loadAllStations"
+      @close="closeSidebarOnMobile"
       @route-selected="handleRouteSelected"
       @plan-selected="handlePlanSelected"
       @location-selected="handleLocationSelected"
@@ -225,7 +242,7 @@ onMounted(() => {
     margin: 0;
     height: 100dvh;
     border-radius: 0;
-    width: min(360px, 88vw);
+    width: min(400px, 92vw);
     z-index: 1001;
     transform: translateX(-100%);
   }
