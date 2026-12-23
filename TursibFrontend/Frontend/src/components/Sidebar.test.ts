@@ -206,6 +206,17 @@ describe('Sidebar left open across midnight', () => {
     wrapper.unmount()
   })
 
+  it('keeps a date the user picked, even the one that was already there', async () => {
+    const wrapper = mount(Sidebar, { props: { allStations: stations } })
+    await wrapper.find('input[type="date"]').setValue('2026-12-23')
+    at('2026-12-24T00:05:00')
+    await searchGaraToCibin(wrapper)
+
+    expect(api.calculateRouteAlternatives).toHaveBeenCalledWith(
+      1, 2, { mode: 'departAt', dateTime: '2026-12-23T00:05:00.007' })
+    wrapper.unmount()
+  })
+
   it('asks for the new day\'s timetable of the open departure board', async () => {
     api.getStationSchedule.mockResolvedValue([])
     const wrapper = mount(Sidebar, { props: { allStations: stations } })

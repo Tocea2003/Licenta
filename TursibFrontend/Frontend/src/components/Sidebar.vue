@@ -309,7 +309,7 @@
             <label class="field field--compact">
               <span class="field-text">
                 <span class="field-label">{{ t('date') }}</span>
-                <input v-model="planDate" type="date" class="field-input" />
+                <input v-model="planDate" type="date" class="field-input" @input="planDatePicked = true" />
               </span>
             </label>
             <label v-if="planMode !== 'leaveNow'" class="field field--compact">
@@ -788,8 +788,8 @@ const planDestQuery     = ref('')
 const planTime          = ref(formatWallClock(toWallClock(new Date())))
 const localDay = () => new Date(toWallClock(new Date())).toISOString().slice(0, 10)
 const planDate          = ref(localDay()) // Data selectată (azi implicit)
-/** Data pusă de noi: dacă utilizatorul n-a schimbat-o, după miezul nopții trece la ziua nouă. */
-let defaultPlanDate = planDate.value
+/** Cât timp utilizatorul n-a ales o dată, după miezul nopții trecem la ziua nouă. */
+const planDatePicked     = ref(false)
 const planMode           = ref<'leaveNow' | 'departAt' | 'arriveBy'>('leaveNow')
 const planOrigin        = ref<PlanLocation | null>(null)
 const planDest          = ref<PlanLocation | null>(null)
@@ -1061,7 +1061,7 @@ const searchRoutes = async () => {
     const origin = planOrigin.value!, dest = planDest.value!
     const now = toWallClock(new Date())
     tickClock()
-    if (planDate.value === defaultPlanDate) planDate.value = defaultPlanDate = localDay()
+    if (!planDatePicked.value) planDate.value = localDay()
     canSaveDestination.value = Boolean(localStorage.getItem('token'))
     const clockTime = planMode.value === 'leaveNow' ? formatWallClock(now) : planTime.value
     // Nu pleci înainte de (departAt) / nu ajungi după (arriveBy) această oră
