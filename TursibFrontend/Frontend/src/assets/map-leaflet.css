@@ -155,137 +155,174 @@
   color: var(--text-secondary);
 }
 
-/* Popup autobuz */
-.bus-popup {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 210px;
+/* Autobuzul ales: mai mare, cu inel în culoarea liniei și un puls discret */
+.bus-marker--selected { z-index: 1100 !important; }
+.bus-marker--selected .bus-pin {
+  font-size: 16px;
+  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--line, #5f6672), 0 6px 16px rgba(22, 24, 29, 0.35);
 }
-.bus-popup__head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-right: 20px;
+.bus-marker--selected .bus-pin__arrow { display: block; width: 15px; height: 15px; }
+.bus-marker--selected .bus-pin::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border: 2px solid var(--line, #5f6672);
+  border-radius: 12px;
+  animation: bus-pulse 1.8s ease-out infinite;
+  pointer-events: none;
 }
-.bus-popup__title {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+@keyframes bus-pulse {
+  from { opacity: 0.8; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.7); }
 }
-.bus-popup__name {
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 1.3;
-}
-.bus-popup__direction {
+
+/* „Sosește în … în 3 min” lângă autobuzul ales */
+.leaflet-tooltip.bus-tip {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: #16181d;
+  color: #fff;
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-sans);
   font-size: 12px;
-  color: var(--text-secondary);
-}
-.bus-popup__next {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-subtle);
-}
-.bus-popup__stops {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.bus-popup__eyebrow {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
-.bus-popup__stop {
-  font-family: var(--font-display);
-  font-size: 17px;
-  line-height: 1.25;
-}
-.bus-popup__eta {
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 1.1;
+  font-weight: 600;
   white-space: nowrap;
-  color: var(--accent-primary);
+  transition: transform 0.5s ease-out;
 }
-.bus-popup__upcoming {
-  margin: -4px 0 0;
-  padding: 0 0 0 4px;
-  list-style: none;
-  font-size: 13px;
-  color: var(--text-secondary);
+.leaflet-tooltip.bus-tip::before { border-top-color: #16181d; }
+.dark .leaflet-tooltip.bus-tip { background: #f1efea; color: #16181d; }
+.dark .leaflet-tooltip.bus-tip::before { border-top-color: #f1efea; }
+
+/* La zoom markerii merg odată cu harta, fără tranziția lor de deplasare */
+.map-zooming .bus-marker-animated,
+.map-zooming .ghost-marker,
+.map-zooming .leaflet-tooltip.bus-tip {
+  transition: none !important;
 }
-.bus-popup__upcoming li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 22px;
+.map-zooming .leaflet-zoom-anim .bus-marker-animated,
+.map-zooming .leaflet-zoom-anim .ghost-marker {
+  transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1) !important;
 }
-.bus-popup__upcoming li::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-  border: 2px solid var(--border-secondary);
-  border-radius: 50%;
+
+/* Linia aleasă se desenează de la un capăt la altul (pathLength="1") */
+.route-draw {
+  stroke-dasharray: 1;
+  animation: route-draw 0.9s cubic-bezier(0.65, 0, 0.35, 1) 0.3s both;
 }
-.bus-popup__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+@keyframes route-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
 }
-.bus-popup__tag {
+
+/* Numele stațiilor de pe linia aleasă */
+.stop-label {
+  position: absolute;
+  left: 12px;
+  top: 0;
+  transform: translateY(-50%);
   padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--bg-tertiary);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  box-shadow: 0 1px 3px rgba(22, 24, 29, 0.2);
+  font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  animation: stop-label-in 0.3s ease-out;
 }
-.bus-popup__tag.is-live { background: var(--live-soft); color: var(--live-ink); }
-.bus-popup__tag.is-ok { background: var(--color-success-soft); color: var(--color-success); }
-.bus-popup__occupancy {
+.stop-label--terminus {
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  font-size: 13px;
+  font-weight: 700;
+}
+@keyframes stop-label-in {
+  from { opacity: 0; }
+}
+
+/* Poziții ESTIMATE din orar: insigne goale, contur întrerupt, fără nimic de „live” */
+.ghost-marker {
+  background: transparent !important;
+  border: none !important;
+  /* o actualizare pe secundă, deci alunecare continuă */
+  transition: transform 1s linear;
+}
+.ghost-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px 1px 3px;
+  border: 2px dashed var(--line, #5f6672);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: 'Archivo', 'Public Sans', sans-serif;
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ghost-pin::after {
+  content: '';
+  position: absolute;
+  inset: -12px -6px;
+}
+.ghost-pin__arrow {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.ghost-marker--dimmed .ghost-pin { opacity: 0.45; }
+.ghost-marker--dimmed .ghost-pin__arrow { display: none; }
+
+.ghost-popup {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
+}
+.ghost-popup__badge {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border: 1px dashed var(--border-secondary);
+  border-radius: 6px;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
 }
-.bus-popup__bar {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--bg-tertiary);
-  overflow: hidden;
-}
-.bus-popup__bar > div {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--color-success);
-}
-.occupancy-medium .bus-popup__bar > div { background: var(--live); }
-.occupancy-high .bus-popup__bar > div { background: var(--color-danger); }
-.bus-popup__updated {
+.ghost-popup__head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+  font-weight: 700;
+}
+.ghost-popup__note {
   font-size: 12px;
   color: var(--text-secondary);
 }
-.bus-popup__updated::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--live);
+
+@media (prefers-reduced-motion: reduce) {
+  .bus-marker-animated,
+  .ghost-marker,
+  .leaflet-tooltip.bus-tip {
+    transition: none !important;
+  }
+  .bus-marker--selected .bus-pin::before,
+  .route-draw,
+  .stop-label {
+    animation: none;
+  }
+  .bus-marker--selected .bus-pin::before { display: none; }
 }
-.bus-popup__updated.is-delayed::before { background: var(--text-tertiary); }
 
 /* Popup pin pe hartă */
 .pin-popup-address {
