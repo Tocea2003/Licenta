@@ -7,6 +7,8 @@ using TursibBackend.Services;
 using TursibBackend.Models;
 using System.Diagnostics;
 
+using Tursib.Transit.Gtfs;
+using TursibBackend.Services.Gtfs;
 namespace TursibBackend.Controllers
 {
     [Route("api/[controller]")]
@@ -17,10 +19,12 @@ namespace TursibBackend.Controllers
         private readonly IMemoryCache _cache;
         private readonly ILogger<StationsController> _logger;
         private readonly ReferenceDataCache _referenceCache;
+        private readonly ServiceClock _clock;
         private const int CACHE_DURATION_MINUTES = 30;
 
-        public StationsController(ApplicationDbContext context, IMemoryCache cache, ILogger<StationsController> logger, ReferenceDataCache referenceCache)
+        public StationsController(ApplicationDbContext context, IMemoryCache cache, ILogger<StationsController> logger, ReferenceDataCache referenceCache, ServiceClock clock)
         {
+            _clock = clock;
             _referenceCache = referenceCache;
             _context = context;
             _cache = cache;
@@ -138,7 +142,9 @@ namespace TursibBackend.Controllers
         public async Task<ActionResult<IEnumerable<object>>> GetStationSchedule(int id)
         {
             var stopwatch = Stopwatch.StartNew();
-            var cacheKey = $"station_{id}_schedule";
+            // Today's trips only: the feed holds weekday, weekend and holiday variants of every line
+            var today = _clock.At(DateTimeOffset.UtcNow).Date;
+            var cacheKey = $"station_{id}_schedule_{today:yyyy-MM-dd}";
 
             if (_cache.TryGetValue(cacheKey, out List<StationScheduleEntry>? cachedSchedule))
             {
@@ -154,9 +160,16 @@ namespace TursibBackend.Controllers
                 return NotFound(new { message = $"Stația cu ID-ul {id} nu a fost găsită." });
             }
 
+            var trips = _context.Trips.AsNoTracking();
+            if (await HasCalendarForAsync(today))
+            {
+                var active = await ServiceCalendarQuery.ActiveServiceIdsAsync(_context, today);
+                trips = trips.Where(t => t.ServiceId != null && active.Contains(t.ServiceId));
+            }
+
             var schedule = await (
                 from st in _context.StopTimes.AsNoTracking()
-                join t in _context.Trips.AsNoTracking() on st.TripId equals t.TripId
+                join t in trips on st.TripId equals t.TripId
                 join r in _context.Routes.AsNoTracking() on t.RouteId equals r.Id
                 where st.StopId == id
                 orderby r.RouteNumber, t.DirectionId, st.DepartureTime
@@ -179,6 +192,18 @@ namespace TursibBackend.Controllers
                 id, stopwatch.ElapsedMilliseconds, schedule.Count);
 
             return Ok(schedule);
+        }
+
+        /// <summary>
+        /// False when the feed says nothing about the date (no calendar imported, or an expired one):
+        /// all trips are returned then, rather than an empty timetable.
+        /// </summary>
+        private async Task<bool> HasCalendarForAsync(DateOnly date)
+        {
+            var day = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            return await _context.ServiceCalendars.AnyAsync(c =>
+                    string.Compare(c.StartDate, day) <= 0 && string.Compare(c.EndDate, day) >= 0)
+                || await _context.ServiceCalendarDates.AnyAsync(c => c.Date == day);
         }
     }
 
