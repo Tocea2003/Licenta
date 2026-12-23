@@ -5,8 +5,11 @@ import { CalendarX2, MapPinned, ServerOff } from 'lucide-vue-next'
 import { useLanguage } from '@/composables/useLanguage'
 import PanelSkeleton from '@/components/sidebar/PanelSkeleton.vue'
 import PanelState from '@/components/sidebar/PanelState.vue'
+import RefreshBar from '@/components/page/RefreshBar.vue'
+import '@/assets/motion.css'
 
 export interface Departure {
+  key: string
   routeNumber: string
   routeName: string
   direction: string
@@ -15,15 +18,23 @@ export interface Departure {
   color: string
 }
 
+/** De la câte secunde în jos o plecare e „imediată”. */
+const SOON_SECONDS = 5 * 60
+
 const props = defineProps<{
   stationName: string
   departures: Departure[]
   loading: boolean
   error: boolean
+  /** Ultimul orar primit (ms); lipsește până la primul răspuns. */
+  updatedAt?: number | null
+  refreshing?: boolean
+  refreshFailed?: boolean
 }>()
 
 defineEmits<{
   retry: []
+  refresh: []
   showMap: []
 }>()
 
@@ -45,8 +56,11 @@ const activeLine = computed(() => line.value && lines.value.includes(line.value)
 const rows = computed(() =>
   props.departures.filter(d => !activeLine.value || d.routeNumber === activeLine.value).slice(0, MAX_ROWS))
 
-const waiting = (seconds: number) =>
-  seconds < 60 ? t('tripUnderMinute') : t('tripInMinutes', 'tripInMinutes', { n: Math.floor(seconds / 60) })
+const waiting = (seconds: number) => {
+  const n = Math.floor(seconds / 60)
+  if (seconds < 60) return t('tripUnderMinute')
+  return seconds <= SOON_SECONDS ? t('tripLeaveIn', 'tripLeaveIn', { n }) : t('tripInMinutes', 'tripInMinutes', { n })
+}
 
 const clock = (timestamp: number) => {
   const date = new Date(timestamp)
@@ -96,20 +110,28 @@ const clock = (timestamp: number) => {
       @retry="$emit('retry')"
     />
 
+    <RefreshBar
+      v-if="!loading && !error && updatedAt"
+      :updated-at="updatedAt"
+      :refreshing="refreshing ?? false"
+      :failed="refreshFailed"
+      @refresh="$emit('refresh')"
+    />
+
     <PanelState
-      v-else-if="departures.length === 0"
-      retryable
+      v-if="!loading && !error && departures.length === 0"
+      :retryable="!updatedAt"
       :icon="CalendarX2"
       :title="t('noServicesNextHour')"
       @retry="$emit('retry')"
     />
 
-    <template v-else>
+    <template v-if="!loading && !error && departures.length > 0">
       <div class="board-columns">
         <span>{{ t('tripLineDirection') }}</span><span>{{ t('tripDeparts') }}</span>
       </div>
       <ul class="departures" :aria-label="t('planNextHour')">
-        <li v-for="departure in rows" :key="`${departure.routeNumber}-${departure.arrivalTime}`" class="departure">
+        <li v-for="(departure, index) in rows" :key="departure.key" class="departure ux-rise" :style="{ '--ux-i': index }">
           <span class="line-pill line-pill--lg" :style="{ background: departure.color }">{{ departure.routeNumber }}</span>
           <span class="departure-info">
             <span class="departure-dest">{{ departure.direction || departure.routeName }}</span>
@@ -117,7 +139,7 @@ const clock = (timestamp: number) => {
           </span>
           <span class="departure-when">
             <span class="departure-time">{{ clock(departure.arrivalTime) }}</span>
-            <span class="departure-wait" :class="{ soon: departure.countdown < 120 }">{{ waiting(departure.countdown) }}</span>
+            <span class="departure-wait" :class="{ soon: departure.countdown <= SOON_SECONDS }">{{ waiting(departure.countdown) }}</span>
           </span>
         </li>
       </ul>
@@ -299,7 +321,11 @@ const clock = (timestamp: number) => {
 }
 
 .departure-wait.soon {
-  color: var(--accent-primary);
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
   font-weight: var(--fw-bold);
 }
 </style>

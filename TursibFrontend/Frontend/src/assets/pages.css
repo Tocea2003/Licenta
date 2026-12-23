@@ -120,3 +120,28 @@ a.btn-secondary:hover { color: var(--text-primary); }
 }
 
 .panel-sheet:has(.station-page) .stn-actions > button { pointer-events: auto; }
+
+/* Secțiunile paginii intră pe rând. Dialogul e `fixed`, deci rămâne pe loc. */
+@media (prefers-reduced-motion: no-preference) {
+  .pg-body > :not(.dialog-overlay),
+  .pg-skeleton {
+    animation: pg-rise 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+
+  .pg-body > :nth-child(2):not(.dialog-overlay) { animation-delay: 40ms; }
+  .pg-body > :nth-child(3):not(.dialog-overlay) { animation-delay: 80ms; }
+  .pg-body > :nth-child(4):not(.dialog-overlay) { animation-delay: 120ms; }
+  .pg-body > :nth-child(n + 5):not(.dialog-overlay) { animation-delay: 160ms; }
+}
+
+/* Resetul global scurtează animațiile infinite la 0.01ms, ceea ce le face să pâlpâie */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .spinner-small {
+    animation: none !important;
+  }
+}
+
+@keyframes pg-rise {
+  from { opacity: 0; transform: translateY(10px); }
+}

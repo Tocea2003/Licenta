@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import QRCode from 'qrcode'
+import { Maximize2 } from 'lucide-vue-next'
+import TicketFullScreen from '@/components/tickets/TicketFullScreen.vue'
 import type { Ticket } from '@/services/ticketsService'
 import { ticketOption } from '@/constants/ticketCatalog'
 import { useLanguage } from '@/composables/useLanguage'
+import { useNow } from '@/composables/useNow'
 import { localeFor } from '@/utils/locale'
 
 const props = defineProps<{ ticket: Ticket }>()
 
 const { t, currentLanguage } = useLanguage()
 
-const now = ref(Date.now())
+const { now } = useNow(1000)
 const qrDataUrl = ref<string | null>(null)
-let clock: number | null = null
+const showFull = ref(false)
 
 const shortCode = computed(() => `${props.ticket.qrToken.slice(0, 8)}…${props.ticket.qrToken.slice(-4)}`)
 
@@ -55,13 +58,6 @@ watch(() => props.ticket.qrToken, async token => {
   }
 }, { immediate: true })
 
-onMounted(() => {
-  clock = window.setInterval(() => { now.value = Date.now() }, 1000)
-})
-
-onUnmounted(() => {
-  if (clock) clearInterval(clock)
-})
 </script>
 
 <template>
@@ -72,7 +68,9 @@ onUnmounted(() => {
     </div>
 
     <div class="active-main">
-      <img v-if="qrDataUrl" :src="qrDataUrl" :alt="t('ticketQrLabel')" class="active-qr" width="128" height="128" />
+      <button v-if="qrDataUrl" type="button" class="active-qr-btn" :aria-label="t('uxShowAtControl')" @click="showFull = true">
+        <img :src="qrDataUrl" :alt="t('ticketQrLabel')" class="active-qr" width="128" height="128" />
+      </button>
       <div v-else class="active-qr" aria-hidden="true"></div>
 
       <div class="active-time">
@@ -87,6 +85,22 @@ onUnmounted(() => {
     </div>
 
     <code class="active-code">{{ shortCode }}</code>
+
+    <button type="button" class="active-show" @click="showFull = true">
+      <Maximize2 :size="18" aria-hidden="true" />{{ t('uxShowAtControl') }}
+    </button>
+
+    <TicketFullScreen
+      v-if="showFull"
+      :qr-token="ticket.qrToken"
+      :type-name="t(ticketOption(ticket.ticketType).nameKey)"
+      :short-code="shortCode"
+      :countdown="countdown"
+      :until="until"
+      :expired="remainingMs === 0"
+      :now="now"
+      @close="showFull = false"
+    />
   </article>
 </template>
 
@@ -150,6 +164,43 @@ onUnmounted(() => {
   border-radius: 12px;
   background: #fff;
   padding: 6px;
+}
+
+.active-qr-btn {
+  flex-shrink: 0;
+  display: flex;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  cursor: zoom-in;
+}
+
+.active-show {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: #fff;
+  color: #1e3fae;
+  font: inherit;
+  font-size: 15px;
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+}
+
+.active-show:active,
+.active-qr-btn:active {
+  scale: 0.97;
+}
+
+.active-show:focus-visible,
+.active-qr-btn:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
 }
 
 .active-time {

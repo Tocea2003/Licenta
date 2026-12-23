@@ -85,13 +85,24 @@
 
           <p class="section-hint">{{ t('selectRouteHint') }}</p>
 
+          <label v-if="routes.length > ROUTE_FILTER_FROM" class="field field--search">
+            <Search :size="18" class="field-icon" aria-hidden="true" />
+            <span class="sr-only">{{ t('uxRouteFilter') }}</span>
+            <input v-model="routeQuery" :placeholder="t('uxRouteFilter')" class="field-input" autocomplete="off" />
+            <button v-if="routeQuery" type="button" class="icon-btn" :aria-label="t('close')" @click="routeQuery = ''">
+              <X :size="18" aria-hidden="true" />
+            </button>
+          </label>
+
+          <PanelState v-if="visibleRoutes.length === 0" :icon="SearchX" :title="t('uxNoRouteMatch')" />
+
           <ul class="card-list">
             <li
-              v-for="route in routes"
+              v-for="(route, index) in visibleRoutes"
               :key="route.id"
-              class="route-row"
+              class="route-row ux-rise"
               :class="{ active: selectedRouteId === route.id }"
-              :style="{ '--line-color': route.color || '#5f6672' }"
+              :style="{ '--line-color': route.color || '#5f6672', '--ux-i': index }"
             >
               <button
                 type="button"
@@ -125,7 +136,7 @@
                     <span class="count">{{ currentStations.length }}</span>
                   </div>
                   <ol class="stations-list">
-                    <li v-for="station in currentStations" :key="station.id" class="station-row">
+                    <li v-for="(station, i) in currentStations" :key="station.id" class="station-row ux-rise" :style="{ '--ux-i': i }">
                       <span class="station-dot" aria-hidden="true"></span>
                       <span>{{ station.name }}</span>
                     </li>
@@ -179,7 +190,11 @@
           :departures="scheduleETAs"
           :loading="loadingSchedule"
           :error="scheduleError"
+          :updated-at="scheduleUpdatedAt"
+          :refreshing="refreshingSchedule"
+          :refresh-failed="refreshFailed"
           @retry="loadSchedule(selectedScheduleStation)"
+          @refresh="refreshSchedule(selectedScheduleStation)"
           @show-map="showStationOnMap(selectedScheduleStation)"
         />
 
@@ -189,12 +204,10 @@
           :title="t('planNoStationMatch')"
         />
 
-        <PanelState
-          v-else-if="!scheduleQuery"
-          :icon="Clock"
-          :title="t('realtimeSchedule')"
-          :text="t('searchStationScheduleHint')"
-        />
+        <template v-else-if="!scheduleQuery">
+          <RecentStops :stops="pickableStops" @pick="pickRecentStop" @clear="clearRecentStops" />
+          <PanelState :icon="Clock" :title="t('realtimeSchedule')" :text="t('searchStationScheduleHint')" />
+        </template>
       </template>
 
       <!-- ==================== TAB: PLANIFICARE ==================== -->
@@ -209,7 +222,7 @@
               <span class="rail-end"></span>
             </div>
 
-            <div class="endpoints-fields">
+            <div class="endpoints-fields" :class="swapClass">
               <!-- Plecare -->
               <div class="endpoint">
                 <div v-if="planOrigin" class="field field--filled">
@@ -222,7 +235,7 @@
                 <label v-else class="field">
                   <span class="field-text">
                     <span class="field-label">{{ t('fieldFrom') }}</span>
-                    <input v-model="planOriginQuery" @input="debouncedOriginInput"
+                    <input v-model="planOriginQuery" @input="debouncedOriginInput" @focus="focusedEnd = 'origin'"
                       :placeholder="t('originPlaceholder')" class="field-input" autocomplete="off" />
                   </span>
                   <button v-if="planOriginQuery" type="button" @click="clearOrigin" class="icon-btn" :aria-label="t('close')"><X :size="18" aria-hidden="true" /></button>
@@ -251,7 +264,7 @@
                 <label v-else class="field">
                   <span class="field-text">
                     <span class="field-label">{{ t('fieldTo') }}</span>
-                    <input v-model="planDestQuery" @input="debouncedDestInput"
+                    <input v-model="planDestQuery" @input="debouncedDestInput" @focus="focusedEnd = 'dest'"
                       :placeholder="t('destinationPlaceholder')" class="field-input" autocomplete="off" />
                   </span>
                   <button v-if="planDestQuery" type="button" @click="clearDest" class="icon-btn" :aria-label="t('close')"><X :size="18" aria-hidden="true" /></button>
@@ -270,9 +283,20 @@
             </div>
 
             <button type="button" class="swap-btn" @click="swapEndpoints" :aria-label="t('swapEndpoints')">
-              <ArrowUpDown :size="18" aria-hidden="true" />
+              <ArrowUpDown :size="18" class="swap-icon" :style="{ rotate: `${swapTurns * 180}deg` }" aria-hidden="true" />
             </button>
           </div>
+
+          <PlanShortcuts
+            v-if="shortcutTarget"
+            :shortcuts="shortcuts"
+            :target="shortcutTarget"
+            :show-location="!planOrigin"
+            :locating="locating"
+            :problem="locationProblem"
+            @pick="pickShortcut"
+            @locate="locate"
+          />
 
           <!-- Când -->
           <div class="segmented" role="group" :aria-label="t('when')">
@@ -335,6 +359,8 @@
             <PlanResultCard
               v-for="(result, idx) in planResults"
               :key="idx"
+              class="ux-rise"
+              :style="{ '--ux-i': idx }"
               :result="result"
               :selected="selectedResultIdx === idx"
               :expanded="(selectedResultIdx ?? 0) === idx"
@@ -364,7 +390,7 @@
           />
 
           <!-- Doar pe jos: traseu pietonal real (Valhalla), nu linie dreaptă -->
-          <article v-if="walkOnly && !isSearching" class="walk-card">
+          <article v-if="walkOnly && !isSearching" class="walk-card ux-rise">
             <Footprints :size="22" aria-hidden="true" />
             <span class="walk-card__title">{{ t('walkOnFoot') }}</span>
             <span class="walk-card__distance">{{ (walkOnly.distanceM / 1000).toFixed(1) }} km</span>
@@ -378,7 +404,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch, onMounted } from 'vue'
 import apiService, { type Route, type Station, type StationScheduleEntry } from '@/services/apiService'
 import { useLanguage } from '@/composables/useLanguage'
 import { useLiveBusesStore } from '@/stores/liveBuses'
@@ -389,6 +415,16 @@ import PanelSkeleton from '@/components/sidebar/PanelSkeleton.vue'
 import PanelState from '@/components/sidebar/PanelState.vue'
 import PlanResultCard from '@/components/sidebar/PlanResultCard.vue'
 import DepartureBoard, { type Departure } from '@/components/sidebar/DepartureBoard.vue'
+import PlanShortcuts from '@/components/sidebar/PlanShortcuts.vue'
+import RecentStops from '@/components/station/RecentStops.vue'
+import { useHomeLocation } from '@/composables/useHomeLocation'
+import { useNow } from '@/composables/useNow'
+import { useRecentStops, type RecentStop } from '@/composables/useRecentStops'
+import { tripRequest, type TripPlace } from '@/composables/tripRequest'
+import { planShortcuts, type Shortcut } from '@/utils/planShortcuts'
+import { normalizeSearch } from '@/utils/searchText'
+import { upcomingDepartures } from '@/utils/stationBoard'
+import '@/assets/motion.css'
 import { selectedTrip } from '@/components/sidebar/selectedTrip'
 import { useFavorites } from '@/composables/useFavorites'
 import { fetchWalkingRoute, type WalkingRoute } from '@/services/valhallaService'
@@ -420,7 +456,13 @@ const liveSourceLabel = computed(() =>
     : liveBusesStore.source === 'firebase' ? t('liveSourceFirebase')
       : t('live'))
 const { recordRouteUsage, incrementTrips } = useStatistics()
-const { addRecentSearch } = useRecentSearches()
+const { addRecentSearch, latestSearches } = useRecentSearches()
+const { recentStops, remember: rememberStop, clear: clearRecentStops } = useRecentStops()
+
+// Un singur ceas pentru numărătorile inverse, rotunjit ca lista să nu se redeseneze în fiecare secundă
+const CLOCK_STEP_MS = 5000
+const { now: clockNow, tick: tickClock } = useNow(1000)
+const coarseNow = computed(() => Math.floor(clockNow.value / CLOCK_STEP_MS) * CLOCK_STEP_MS)
 
 // Emits
 const emit = defineEmits<{
@@ -457,6 +499,17 @@ const loading = ref(true)
 const routesError = ref(false)
 const routesStale = ref(false) // lista salvată, pentru că serverul nu răspunde
 const selectedRouteId = ref<number | null>(null)
+
+// Filtrul de linii apare doar când lista e lungă; linia aleasă rămâne mereu vizibilă
+const ROUTE_FILTER_FROM = 6
+const routeQuery = ref('')
+const visibleRoutes = computed(() => {
+  const needle = normalizeSearch(routeQuery.value)
+  if (!needle) return routes.value
+  return routes.value.filter(route =>
+    route.id === selectedRouteId.value || normalizeSearch(`${route.routeNumber} ${route.name}`).includes(needle))
+})
+
 const currentStations = ref<Station[]>([])
 const loadingStations = ref(false)
 const routeStationsError = ref(false)
@@ -549,23 +602,32 @@ const selectRoute = async (routeId: number) => {
 const scheduleQuery = ref('')
 const selectedScheduleStation = ref<Station | null>(null)
 const filteredScheduleStations = ref<Station[]>([])
-const scheduleETAs = ref<Departure[]>([])
+const scheduleEntries = shallowRef<StationScheduleEntry[]>([])
 const loadingSchedule = ref(false)
 const scheduleError = ref(false)
-let countdownTimer: number | null = null
+const scheduleUpdatedAt = ref<number | null>(null)
+const refreshingSchedule = ref(false)
+const refreshFailed = ref(false)
 let scheduleRequest = 0
 
-const stopCountdown = () => {
-  if (countdownTimer) clearInterval(countdownTimer)
-  countdownTimer = null
-}
+const directionLabel = (directionId: number) => (directionId === 0 ? t('planOutbound') : t('planReturn'))
+
+// Recalculate din orarul primit: trec plecările plecate, intră cele care ajung în fereastra de o oră
+const scheduleETAs = computed<Departure[]>(() => {
+  const now = coarseNow.value
+  return upcomingDepartures(scheduleEntries.value, new Date(Math.floor(now / 60_000) * 60_000), directionLabel, Infinity)
+    .filter(departure => departure.arrivalTime > now)
+    .map(departure => ({ ...departure, countdown: Math.floor((departure.arrivalTime - now) / 1000) }))
+})
 
 /** Anulează răspunsul în zbor și golește tabela. */
 const resetSchedule = () => {
   scheduleRequest++
-  stopCountdown()
-  scheduleETAs.value = []
+  scheduleEntries.value = []
+  scheduleUpdatedAt.value = null
   loadingSchedule.value = false
+  refreshingSchedule.value = false
+  refreshFailed.value = false
   scheduleError.value = false
 }
 
@@ -587,7 +649,25 @@ const selectScheduleStation = async (station: Station) => {
     type: 'station',
     result: { name: station.name, lat: station.latitude, lon: station.longitude, stationId: station.id }
   })
+  rememberStop(station)
   await loadSchedule(station)
+}
+
+// Doar stațiile pe care le putem deschide cu lista curentă
+const pickableStops = computed(() =>
+  recentStops.value.filter(stop => props.allStations.some(s => s.id === stop.id)))
+
+const pickRecentStop = (stop: RecentStop) => {
+  const station = props.allStations.find(s => s.id === stop.id)
+  if (station) void selectScheduleStation(station)
+}
+
+const fetchSchedule = async (station: Station, request: number) => {
+  const schedule = expectList(await withTimeout(apiService.getStationSchedule(station.id)))
+  if (request !== scheduleRequest) return
+  tickClock()
+  scheduleEntries.value = schedule
+  scheduleUpdatedAt.value = Date.now()
 }
 
 const loadSchedule = async (station: Station) => {
@@ -595,10 +675,7 @@ const loadSchedule = async (station: Station) => {
   const request = scheduleRequest
   loadingSchedule.value = true
   try {
-    const schedule = expectList(await withTimeout(apiService.getStationSchedule(station.id)))
-    if (request !== scheduleRequest) return
-    buildETAs(schedule)
-    startCountdown()
+    await fetchSchedule(station, request)
   } catch {
     if (request === scheduleRequest) scheduleError.value = true
   } finally {
@@ -606,39 +683,19 @@ const loadSchedule = async (station: Station) => {
   }
 }
 
-const buildETAs = (schedule: StationScheduleEntry[]) => {
-  const now = new Date()
-  const currentMinutes = now.getHours() * 60 + now.getMinutes()
-  const etas: Departure[] = []
-  const seen = new Set<string>()
-  for (const entry of schedule) {
-    const entryMinutes = parseTimeToMinutes(entry.departureTime)
-    if (entryMinutes === null) continue
-    const diffSeconds = (entryMinutes - currentMinutes) * 60
-    if (diffSeconds < 0 || diffSeconds > 3600) continue
-    const dedupeKey = `${entry.routeNumber}-${entry.departureTime}`
-    if (seen.has(dedupeKey)) continue
-    seen.add(dedupeKey)
-    etas.push({
-      routeNumber: entry.routeNumber,
-      routeName:   entry.routeName,
-      direction:   entry.direction || (entry.directionId === 0 ? t('planOutbound') : t('planReturn')),
-      arrivalTime: Date.now() + diffSeconds * 1000,
-      countdown:   diffSeconds,
-      color:       entry.routeColor || '#3b82f6',
-    })
+/** Reîmprospătare pe loc: dacă eșuează, rămân plecările de dinainte. */
+const refreshSchedule = async (station: Station) => {
+  if (refreshingSchedule.value) return
+  const request = scheduleRequest
+  refreshingSchedule.value = true
+  refreshFailed.value = false
+  try {
+    await fetchSchedule(station, request)
+  } catch {
+    if (request === scheduleRequest) refreshFailed.value = true
+  } finally {
+    if (request === scheduleRequest) refreshingSchedule.value = false
   }
-  scheduleETAs.value = etas.sort((a, b) => a.arrivalTime - b.arrivalTime)
-}
-
-const startCountdown = () => {
-  if (countdownTimer) clearInterval(countdownTimer)
-  countdownTimer = window.setInterval(() => {
-    const now = Date.now()
-    scheduleETAs.value = scheduleETAs.value
-      .map(e => ({ ...e, countdown: Math.max(0, Math.floor((e.arrivalTime - now) / 1000)) }))
-      .filter(e => e.countdown > 0)
-  }, 1000)
 }
 
 const clearSchedule = () => {
@@ -661,6 +718,8 @@ interface PlanLocation {
   lat: number
   lon: number
   stationId?: number
+  /** „Locația mea”. */
+  mine?: boolean
 }
 
 interface Suggestion {
@@ -704,6 +763,7 @@ export interface PlanResult {
   destLat: number
   destLon: number
   destName: string
+  fromMyLocation?: boolean
   walkToStartMinutes?: number
   walkToEndMinutes?: number
   busSegments: {
@@ -826,6 +886,7 @@ const selectOrigin = (s: Suggestion) => {
     type: s.type === 'station' ? 'station' : 'address',
     result: { name: s.name, lat: s.lat, lon: s.lon, stationId: s.stationId }
   })
+  searchIfComplete()
 }
 const selectDest = (s: Suggestion) => {
   planDest.value = s; planDestQuery.value = ''; destSuggestions.value = []; planError.value = null
@@ -834,9 +895,50 @@ const selectDest = (s: Suggestion) => {
     type: s.type === 'station' ? 'station' : 'address',
     result: { name: s.name, lat: s.lat, lon: s.lon, stationId: s.stationId }
   })
+  searchIfComplete()
 }
-const clearOrigin  = () => { planOrigin.value = null; planOriginQuery.value = ''; originSuggestions.value = []; planError.value = null }
-const clearDest    = () => { planDest.value = null;   planDestQuery.value = '';   destSuggestions.value = [];   planError.value = null }
+const clearOrigin  = () => { cancelSearch(); planOrigin.value = null; planOriginQuery.value = ''; originSuggestions.value = []; planError.value = null }
+const clearDest    = () => { cancelSearch(); planDest.value = null;   planDestQuery.value = '';   destSuggestions.value = [];   planError.value = null }
+
+// ---------- Scurtături: Locația mea, Acasă, Serviciu, recente ----------
+const focusedEnd = ref<'origin' | 'dest'>('dest')
+/** Capătul liber pe care îl completează pastilele; cel în care scrii are prioritate. */
+const shortcutTarget = computed<'origin' | 'dest' | null>(() => {
+  if (planOrigin.value) return planDest.value ? null : 'dest'
+  if (planDest.value) return 'origin'
+  return focusedEnd.value
+})
+
+const shortcuts = computed(() => planShortcuts({
+  home: homeFavorite.value,
+  work: workFavorite.value,
+  recents: latestSearches.value,
+  picked: [planOrigin.value, planDest.value]
+}))
+
+const pickShortcut = ({ place }: Shortcut) => {
+  const picked: PlanLocation = { ...place }
+  if (shortcutTarget.value === 'origin') {
+    planOrigin.value = picked; planOriginQuery.value = ''; originSuggestions.value = []
+  } else {
+    planDest.value = picked; planDestQuery.value = ''; destSuggestions.value = []
+  }
+  planError.value = null
+  searchIfComplete()
+}
+
+const useAsOrigin = (lat: number, lon: number) => {
+  planOrigin.value = { type: 'address', name: t('myLocation'), lat, lon, mine: true }
+  planOriginQuery.value = ''
+  originSuggestions.value = []
+  planError.value = null
+  searchIfComplete()
+}
+// La cererea ta suprascrie plecarea; pornită singură (permisiune deja dată) doar una goală
+const { locating, problem: locationProblem, locate, locateIfAllowed } = useHomeLocation(
+  useAsOrigin,
+  (lat, lon) => { if (!planOrigin.value && !planOriginQuery.value.trim()) useAsOrigin(lat, lon) }
+)
 
 // Inversează plecarea cu destinația (și textele căutate)
 const swapEndpoints = () => {
@@ -848,7 +950,13 @@ const swapEndpoints = () => {
   planDestQuery.value = originQuery
   originSuggestions.value = []
   destSuggestions.value = []
+  swapTurns.value++
+  searchIfComplete()
 }
+
+const swapTurns = ref(0)
+const swapClass = computed(() =>
+  swapTurns.value === 0 ? '' : swapTurns.value % 2 ? 'ux-swap-a' : 'ux-swap-b')
 
 // Varianta selectată din listă (evidențiată, cu pașii afișați)
 const selectedResultIdx = ref<number | null>(null)
@@ -903,21 +1011,26 @@ const ensurePlanLocationsResolved = async (): Promise<boolean> => {
   return Boolean(planOrigin.value && planDest.value)
 }
 
-const parseTimeToMinutes = (time: string): number | null => {
-  const [hh, mm] = time.split(':')
-  if (hh === undefined || mm === undefined) return null
-  const h = Number(hh)
-  const m = Number(mm)
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return null
-  return h * 60 + m
-}
-
 let currentSearchId = 0
 
-const searchRoutes = async () => {
-  if (isSearching.value) return
+const cancelSearch = () => {
+  currentSearchId++
+  isSearching.value = false
+}
 
+/** Cu ambele capete alese, caută fără să mai apeși butonul. */
+const searchIfComplete = () => {
+  const origin = planOrigin.value, dest = planDest.value
+  if (!origin || !dest || !props.allStations.length) return
+  if (origin.lat === dest.lat && origin.lon === dest.lon) return
+  if (planMode.value !== 'leaveNow' && !planTime.value) return
+  void searchRoutes()
+}
+
+// O căutare nouă o înlocuiește pe cea în curs
+const searchRoutes = async () => {
   const mySearchId = ++currentSearchId
+  const superseded = () => currentSearchId !== mySearchId
   isSearching.value = true; searchDone.value = false; planResults.value = []; selectedResultIdx.value = null
   planError.value = null
   walkOnly.value = null
@@ -930,14 +1043,16 @@ const searchRoutes = async () => {
       if (props.stationsStatus !== 'loading') emit('retryStations')
       return
     }
-    if (!(await ensurePlanLocationsResolved())) {
+    const resolved = await ensurePlanLocationsResolved()
+    if (superseded()) return
+    if (!resolved) {
       planError.value = 'address'
       return
     }
 
     const origin = planOrigin.value!, dest = planDest.value!
     const now = toWallClock(new Date())
-    wallNow.value = now
+    tickClock()
     canSaveDestination.value = Boolean(localStorage.getItem('token'))
     const clockTime = planMode.value === 'leaveNow' ? formatWallClock(now) : planTime.value
     // Nu pleci înainte de (departAt) / nu ajungi după (arriveBy) această oră
@@ -996,6 +1111,7 @@ const searchRoutes = async () => {
     const expansionStages = origin.type === 'station' || dest.type === 'station' ? [6, 12] : [6, 12, 20]
 
     for (const stageSize of expansionStages) {
+      if (superseded()) return
       const stageBoarding = origin.type === 'station'
         ? finalBoardingCandidates
         : finalBoardingCandidates.slice(0, Math.min(stageSize, finalBoardingCandidates.length))
@@ -1098,6 +1214,7 @@ const searchRoutes = async () => {
                 originLat: origin.lat,
                 originLon: origin.lon,
                 originName: origin.name,
+                fromMyLocation: origin.mine,
                 destLat: dest.lat,
                 destLon: dest.lon,
                 destName: dest.name,
@@ -1141,7 +1258,7 @@ const searchRoutes = async () => {
     }
 
     const results = pickResults(candidates)
-    if (currentSearchId !== mySearchId) return // superseded by a newer search
+    if (superseded()) return
     planResults.value = results
     if (!results.length && serverFailed) {
       planError.value = 'server'
@@ -1152,9 +1269,9 @@ const searchRoutes = async () => {
     await revealResults()
   } catch (err) {
     console.error('Route search failed:', err)
-    planError.value = 'server'
+    if (!superseded()) planError.value = 'server'
   } finally {
-    isSearching.value = false
+    if (!superseded()) isSearching.value = false
   }
 }
 
@@ -1171,9 +1288,7 @@ const showPlanOnMap = (result: PlanResult, index: number) => {
 }
 
 // „Pleacă în N min” se recalculează cât timp lista e pe ecran
-const wallNow = ref(toWallClock(new Date()))
-const clockTimer = window.setInterval(() => { wallNow.value = toWallClock(new Date()) }, 15_000)
-onUnmounted(() => window.clearInterval(clockTimer))
+const wallNow = computed(() => toWallClock(new Date(coarseNow.value)))
 
 const variantsLabel = computed(() => {
   const n = planResults.value.length
@@ -1191,7 +1306,7 @@ const fastestIdx = computed(() => {
 })
 
 // Destinația la favorite (doar pentru cine e autentificat)
-const { addFavorite, isFavorite } = useFavorites()
+const { addFavorite, isFavorite, homeFavorite, workFavorite } = useFavorites()
 const canSaveDestination = ref(false)
 const saveFailed = ref(false)
 const saveDestination = async (result: PlanResult) => {
@@ -1227,7 +1342,24 @@ const revealResults = async () => {
 
 // ===================== LIFECYCLE =====================
 onMounted(loadRoutes)
-onUnmounted(stopCountdown)
+
+// „Mergi aici” din favorite sau din pagina stației
+const planTripTo = (place: TripPlace) => {
+  cancelSearch()
+  activeTab.value = 'plan'
+  planResults.value = []
+  searchDone.value = false
+  planError.value = null
+  walkOnly.value = null
+  planDest.value = {
+    type: place.stationId === undefined ? 'address' : 'station',
+    name: place.name, lat: place.lat, lon: place.lon, stationId: place.stationId
+  }
+  planDestQuery.value = ''
+  destSuggestions.value = []
+  if (planOrigin.value) searchIfComplete()
+  else void locateIfAllowed()
+}
 
 const openPlanTab = () => { activeTab.value = 'plan' }
 const openScheduleTab = () => { activeTab.value = 'schedule' }
@@ -1237,6 +1369,7 @@ const setPlanOrigin = (location: { lat: number; lon: number; name: string }) => 
   planOrigin.value = { type: 'address', name: location.name, lat: location.lat, lon: location.lon }
   planOriginQuery.value = ''
   originSuggestions.value = []
+  searchIfComplete()
 }
 
 const setPlanDestination = (location: { lat: number; lon: number; name: string }) => {
@@ -1244,6 +1377,7 @@ const setPlanDestination = (location: { lat: number; lon: number; name: string }
   planDest.value = { type: 'address', name: location.name, lat: location.lat, lon: location.lon }
   planDestQuery.value = ''
   destSuggestions.value = []
+  searchIfComplete()
 }
 
 /** Deschide o linie din căutarea barei de sus (fără s-o închidă dacă e deja aleasă). */
@@ -1251,6 +1385,13 @@ const openRoute = (routeId: number) => {
   activeTab.value = 'routes'
   if (selectedRouteId.value !== routeId) void selectRoute(routeId)
 }
+
+// La final: `planTripTo` folosește starea declarată mai sus
+watch(tripRequest, place => {
+  if (!place) return
+  tripRequest.value = null
+  planTripTo(place)
+}, { immediate: true })
 
 defineExpose({ activeTab, openPlanTab, openScheduleTab, openRoute, setPlanOrigin, setPlanDestination })
 </script>
@@ -1666,6 +1807,10 @@ defineExpose({ activeTab, openPlanTab, openScheduleTab, openRoute, setPlanOrigin
 
 .swap-btn:hover {
   background: var(--bg-tertiary);
+}
+
+.swap-icon {
+  transition: rotate 0.3s ease;
 }
 
 .segmented {

@@ -1,12 +1,15 @@
 <script setup lang="ts">
 // O variantă de călătorie: ore mari și durată, banda cu porțiunile, pașii când e deschisă.
-import { computed } from 'vue'
-import { ArrowRight, ChevronRight, Footprints, MapPinned, Star } from 'lucide-vue-next'
+import { computed, onUnmounted, ref } from 'vue'
+import { ArrowRight, ChevronRight, Footprints, MapPinned, Share2, Star } from 'lucide-vue-next'
 import { useLanguage } from '@/composables/useLanguage'
 import {
   countForm, formatClock, formatDay, isSameDay, minutesBetween, stopsRidden, type TripLeg
 } from '@/utils/tripPlan'
+import { shareText, type ShareOutcome } from '@/utils/share'
+import { tripShareText } from '@/utils/shareTrip'
 import type { PlanResult } from '@/components/Sidebar.vue'
+import '@/assets/motion.css'
 
 const props = defineProps<{
   result: PlanResult
@@ -39,6 +42,24 @@ const countdown = computed(() => {
 })
 
 const day = computed(() => isSameDay(props.now, props.result.departureAt) ? '' : formatDay(props.result.departureAt))
+
+/** Se grăbește: cursă din orar care pleacă în cel mult 5 minute. */
+const soon = computed(() => {
+  const minutes = minutesBetween(props.now, props.result.departureAt)
+  return !props.result.estimated && minutes >= 0 && minutes <= 5
+})
+
+// Distribuire, cu confirmare scurtă când textul ajunge doar în clipboard
+const shareOutcome = ref<ShareOutcome | null>(null)
+let shareTimer: number | undefined
+const share = async () => {
+  window.clearTimeout(shareTimer)
+  shareOutcome.value = null
+  const text = tripShareText(props.result, { line: t('tripLine'), estimated: t('tripEstimated'), day: day.value })
+  shareOutcome.value = await shareText({ title: t('uxShareTitle'), text })
+  shareTimer = window.setTimeout(() => { shareOutcome.value = null }, 4000)
+}
+onUnmounted(() => window.clearTimeout(shareTimer))
 
 /** Banda: mers (punctat), autobuz (culoarea liniei), așteptare (plin, neutru). */
 const strip = computed(() => {
@@ -109,7 +130,9 @@ const steps = computed(() => {
   <article class="result-card" :class="{ selected: expanded }">
     <button type="button" class="result-main" :aria-pressed="selected" @click="$emit('select')">
       <span v-if="countdown || day || result.estimated || fastest" class="result-top">
-        <span v-if="countdown" class="chip">{{ countdown }}</span>
+        <span v-if="countdown" class="chip" :class="{ 'chip--soon': soon }">
+          <span v-if="soon" class="chip-dot ux-pulse" aria-hidden="true"></span>{{ countdown }}
+        </span>
         <span v-else-if="day" class="chip">{{ day }}</span>
         <span v-if="result.estimated" class="chip chip--estimate">{{ t('tripEstimated') }}</span>
         <span v-if="fastest" class="result-tag">{{ t('fastest') }}</span>
@@ -145,7 +168,10 @@ const steps = computed(() => {
       </span>
     </button>
 
-    <div v-if="expanded" class="result-details">
+    <Transition name="ux-expand">
+    <div v-if="expanded" class="ux-expand">
+    <div>
+    <div class="result-details">
       <ol class="result-steps">
         <li v-for="(step, index) in steps" :key="index">
           <span class="step-time" :class="{ 'step-time--strong': step.strong }">{{ step.time }}</span>
@@ -172,8 +198,17 @@ const steps = computed(() => {
         >
           <Star :size="18" :fill="saved ? 'currentColor' : 'none'" aria-hidden="true" />
         </button>
+        <button type="button" class="save-btn share-btn" :aria-label="t('uxShareTrip')" :title="t('uxShareTrip')" @click="share">
+          <Share2 :size="18" aria-hidden="true" />
+        </button>
       </div>
+      <p class="share-status" role="status">
+        {{ shareOutcome === 'copied' ? t('uxCopied') : shareOutcome === 'failed' ? t('uxShareFailed') : '' }}
+      </p>
     </div>
+    </div>
+    </div>
+    </Transition>
   </article>
 </template>
 
@@ -182,6 +217,7 @@ const steps = computed(() => {
   border: 1px solid var(--border-primary);
   border-radius: 16px;
   background: var(--bg-primary);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .result-card:hover {
@@ -230,6 +266,32 @@ const steps = computed(() => {
   color: var(--accent-primary);
   font-size: 12px;
   font-weight: var(--fw-bold);
+}
+
+.chip--soon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+}
+
+.chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.share-status {
+  margin: 0;
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
+  color: var(--text-secondary);
+}
+
+.share-status:empty {
+  margin-top: -12px; /* anulează spațiul dintre elemente cât nu e mesaj */
 }
 
 .chip--estimate {

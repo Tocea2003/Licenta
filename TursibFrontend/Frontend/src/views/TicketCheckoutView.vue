@@ -55,7 +55,8 @@
         :disabled="!cardValid || submitting"
         @click="submitPayment"
       >
-        <Lock :size="18" aria-hidden="true" />
+        <LoaderCircle v-if="submitting" :size="18" class="ux-spin" aria-hidden="true" />
+        <Lock v-else :size="18" aria-hidden="true" />
         {{ submitting ? t('processing') : t('payAmount', '', { price: formatPrice(selectedOption.price) }) }}
       </button>
       <p v-if="!cardValid" class="pg-field-hint pay-hint">{{ t('pageCardIncomplete') }}</p>
@@ -63,11 +64,9 @@
 
     <!-- 3. Confirmare -->
     <section v-if="step === 3 && purchased" class="checkout-section success" role="status">
-      <span class="success-icon" aria-hidden="true"><Check :size="28" /></span>
-      <h2 class="success-title">{{ t('paymentApproved') }}</h2>
-      <p class="success-sub">{{ t('ticketIssued') }}</p>
+      <PurchaseSuccess :title="t('paymentApproved')" :subtitle="t('ticketIssued')" />
 
-      <ActiveTicketCard v-if="purchased.status === 'active'" :ticket="purchased" />
+      <ActiveTicketCard v-if="purchased.status === 'active'" :ticket="purchased" class="ux-rise" :style="{ '--ux-i': 10 }" />
 
       <dl class="summary">
         <div><dt>{{ t('ticket') }}</dt><dd>{{ t(selectedOption.nameKey) }}</dd></div>
@@ -94,10 +93,12 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import CardInputForm, { type CardData } from '@/components/CardInputForm.vue'
 import ticketsService, { type Ticket, type TicketType } from '@/services/ticketsService'
 import { useLanguage } from '@/composables/useLanguage'
-import { AlertTriangle, Check, Lock } from 'lucide-vue-next'
+import { AlertTriangle, Check, LoaderCircle, Lock } from 'lucide-vue-next'
 import PageHeader from '@/components/page/PageHeader.vue'
 import ActiveTicketCard from '@/components/tickets/ActiveTicketCard.vue'
 import TicketTypePicker from '@/components/tickets/TicketTypePicker.vue'
+import PurchaseSuccess from '@/components/tickets/PurchaseSuccess.vue'
+import '@/assets/motion.css'
 import { apiErrorKind, apiErrorMessageKey } from '@/utils/apiErrors'
 import { localeFor } from '@/utils/locale'
 import { TICKET_CATALOG, ticketOption, formatPrice } from '@/constants/ticketCatalog'
@@ -320,29 +321,6 @@ function onCardUpdate(payload: { data: CardData; valid: boolean }) {
 .success {
   align-items: stretch;
   text-align: center;
-}
-
-.success-icon {
-  align-self: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: var(--color-success-soft);
-  color: var(--color-success);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.success-title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: var(--fw-heavy);
-}
-
-.success-sub {
-  margin: 0;
-  color: var(--text-secondary);
 }
 
 .summary {

@@ -422,3 +422,39 @@
 .auth-footer .auth-back {
   color: var(--text-secondary);
 }
+
+.auth-caps {
+  color: var(--color-warning);
+  font-weight: var(--fw-semibold);
+}
+
+/* Intrare în pași și o scuturare scurtă la eroare */
+@media (prefers-reduced-motion: no-preference) {
+  .auth-card > * {
+    animation: auth-rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+
+  .auth-card > :nth-child(2) { animation-delay: 50ms; }
+  .auth-card > :nth-child(3) { animation-delay: 100ms; }
+  .auth-card > :nth-child(4) { animation-delay: 150ms; }
+  .auth-card > :nth-child(5) { animation-delay: 200ms; }
+  .auth-card > :nth-child(n + 6) { animation-delay: 250ms; }
+
+  .auth-error {
+    animation: auth-shake 0.35s ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* repetată la 0.01ms ar pâlpâi */
+  .auth-spinner { animation: none; }
+}
+
+@keyframes auth-rise {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+@keyframes auth-shake {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}

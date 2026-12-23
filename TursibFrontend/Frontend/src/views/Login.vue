@@ -41,6 +41,8 @@
               <input
                 id="password"
                 ref="passwordInput"
+                @keydown="watchCapsLock"
+                @keyup="watchCapsLock"
                 v-model="credentials.password"
                 :type="showPassword ? 'text' : 'password'"
                 class="auth-input"
@@ -62,6 +64,7 @@
                 <Eye v-else :size="18" aria-hidden="true" />
               </button>
             </div>
+            <small v-if="capsLock" class="auth-hint auth-caps" role="status">{{ t('uxCapsLock') }}</small>
             <small v-if="passwordError" id="password-error" class="auth-hint is-error">{{ passwordError }}</small>
           </div>
 
@@ -113,6 +116,7 @@ import GoogleSignIn from '@/components/GoogleSignIn.vue'
 import AuthAside from '@/components/page/AuthAside.vue'
 import { useLanguage } from '@/composables/useLanguage'
 import { useSlowHint } from '@/composables/useSlowHint'
+import { useCapsLock } from '@/composables/useCapsLock'
 import { apiErrorKind, apiErrorMessageKey } from '@/utils/apiErrors'
 
 const { t } = useLanguage()
@@ -131,6 +135,7 @@ const touched = reactive({ username: false, password: false })
 const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
 const slow = useSlowHint(() => isLoading.value)
+const { capsLock, watchCapsLock } = useCapsLock()
 
 const usernameError = computed(() => touched.username && !credentials.value.username ? t('pageUsernameRequired') : '')
 const passwordError = computed(() => touched.password && !credentials.value.password ? t('pagePasswordRequired') : '')
