@@ -157,6 +157,9 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  /* cronometrul se măsoară după coloana lui, ca să nu iasă din card pe ecrane înguste */
+  flex: 1;
+  container-type: inline-size;
 }
 
 .active-label {
@@ -167,6 +170,7 @@ onUnmounted(() => {
 .active-countdown {
   font-family: var(--font-display);
   font-size: 40px;
+  font-size: min(40px, 18cqi);
   font-weight: var(--fw-heavy);
   letter-spacing: -0.02em;
   line-height: 1;
