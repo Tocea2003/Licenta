@@ -105,10 +105,22 @@
       :needs-reload="needsReload"
       :route="shownRoute"
       :compact="showDirections || showMultimodal || showTransfer"
+      :timetable="timetableMode"
+      :timetable-running="timetable.running.value"
       @close-route="closeRouteView"
       @retry="checkApi"
       @reload="reloadPage"
-    />
+      @toggle-timetable="toggleTimetable"
+    >
+      <BusCard
+        v-if="busCard"
+        ref="busCardRef"
+        v-bind="busCard"
+        :following="selection.following.value"
+        @close="selection.deselect"
+        @follow="selection.following.value ? selection.stopFollowing() : selection.resume()"
+      />
+    </MapStatusDock>
 
     <div
       v-if="notificationFeedback"
@@ -370,24 +382,8 @@
         </l-marker>
       </template>
 
-      <!-- Linia traseului cu săgeți pentru sens (dacă există stații selectate) -->
-      <l-polyline
-        v-if="routePath.length > 0 && !showMultimodal"
-        :lat-lngs="routePath"
-        color="#ffffff"
-        :weight="9"
-        :opacity="0.95"
-        pane="casingPane"
-      />
-      <l-polyline
-        v-if="routePath.length > 0 && !showMultimodal"
-        ref="routePolylineRef"
-        :lat-lngs="routePath"
-        :color="effectiveRouteColor"
-        :weight="5"
-        :opacity="1"
-      />
-      
+      <!-- Linia traseului ales și numele stațiilor sunt desenate imperativ (useRouteLayer) -->
+
       <!-- Linia pentru segmentul de autobuz în modul multimodal (doar între stațiile de urcare și coborâre) -->
       <l-polyline
         v-if="multimodalBusPath.length > 0 && showMultimodal"
@@ -651,7 +647,7 @@
 
 <script setup lang="ts">
 
-import { ref, computed, onMounted, onActivated, onUnmounted, watch, nextTick, toRef } from 'vue'
+import { ref, shallowRef, reactive, computed, onMounted, onActivated, onUnmounted, watch, nextTick, toRef } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 
 import { LMap, LTileLayer, LMarker, LPopup, LPolyline, LIcon } from '@vue-leaflet/vue-leaflet'
@@ -659,14 +655,18 @@ import { LMap, LTileLayer, LMarker, LPopup, LPolyline, LIcon } from '@vue-leafle
 import L from 'leaflet'
 import { MapPin, Navigation, PanelLeftClose, PanelLeftOpen, Star, X } from 'lucide-vue-next'
 
-import 'leaflet-polylinedecorator'
-
 import MapControls, { type MapMenuAction } from './map/MapControls.vue'
 import MapStatusDock from './map/MapStatusDock.vue'
 import StopPopup from './map/StopPopup.vue'
 import AccountButton from './map/AccountButton.vue'
 import LineFilterChips from './map/LineFilterChips.vue'
 import NearbySheet from './map/NearbySheet.vue'
+import BusCard from './map/BusCard.vue'
+import { loadRoutePath, useRouteLayer } from '@/composables/useRouteLayer'
+import { useBusSelection } from '@/composables/useBusSelection'
+import { useTimetableBuses } from '@/composables/useTimetableBuses'
+import { busCardModel, remainingEta, updatedText } from '@/utils/busCard'
+import { NO_INSETS, type Insets } from '@/utils/mapCamera'
 import { useMediaQuery, PHONE_QUERY } from '@/composables/useMediaQuery'
 import { useHomeLocation } from '@/composables/useHomeLocation'
 import { useFavoriteLines } from '@/composables/useFavoriteLines'
@@ -691,7 +691,7 @@ import { reverseGeocode } from '@/services/geocodingService'
 import { useFavorites } from '@/composables/useFavorites'
 import type { BusLocation, StationEta } from '@/types/bus'
 import { computeStationEtas, isStaleBus, selectVisibleBuses, timestampToMs } from '@/utils/liveBuses'
-import { busPopupHtml, escapeHtml, formatEta, occupancyLevel, upcomingStops } from '@/utils/busPopup'
+import { escapeHtml } from '@/utils/busPopup'
 import { busCountKey, DELAYED_AFTER_SECONDS, deriveLiveStatus, formatAge } from '@/utils/mapStatus'
 import { useApiHealth } from '@/composables/useApiHealth'
 import { useLiveBusesStore } from '@/stores/liveBuses'
@@ -883,18 +883,9 @@ const emit = defineEmits<{
 
 const isReady = ref(false)
 
-// State pentru traseul calculat pe străzi
-
-const routePath = ref<[number, number][]>([])
-
-const isLoadingRoute = ref(false)
-
-// Ref pentru polyline pentru a adăuga săgeți
-
-const routePolylineRef = ref<any>(null)
-const activeRouteDecorators: any[] = []
-
 const map = ref<any>(null)
+/** instanța Leaflet, disponibilă după ce harta e gata */
+const leaflet = shallowRef<L.Map | null>(null)
 const pendingMapCenter = ref<[number, number] | null>(null)
 const pendingMapZoom = ref<number>(13)
 
@@ -1092,6 +1083,27 @@ const liveBusesStore = useLiveBusesStore()
 onMounted(() => liveBusesStore.subscribe())
 onUnmounted(() => liveBusesStore.unsubscribe())
 
+// Autobuzul ales: evidențiat, urmărit până când utilizatorul trage harta
+const busCardRef = ref<InstanceType<typeof BusCard> | null>(null)
+const selection = useBusSelection({
+  map: leaflet,
+  buses: () => liveBusesStore.buses,
+  insets: () => cameraInsets(),
+  onLost: () => showToast(t('liveBusGone'), 'info')
+})
+
+/** Cât acoperă cardul (sus) și panoul cu bara de jos pe telefon. */
+const cameraInsets = (): Insets => {
+  if (!isPhone.value) return NO_INSETS
+  const card = (busCardRef.value?.$el as HTMLElement | undefined)?.getBoundingClientRect()
+  const container = leaflet.value?.getContainer().getBoundingClientRect()
+  return {
+    ...NO_INSETS,
+    top: card?.height && container ? card.bottom - container.top : PHONE_TOP_PX,
+    bottom: PHONE_NAV_PX + (nearbySheetVisible.value ? SHEET_COLLAPSED_PX : 0)
+  }
+}
+
 // ========================
 // ECRANUL PRINCIPAL PE TELEFON: filtre, panoul „Lângă tine”, locația
 // ========================
@@ -1141,12 +1153,16 @@ const liveBuses = computed(() => {
     selectedRouteId,
     showAll: isPhone.value || showAllBuses.value,
   })
-  if (!isPhone.value) return visible
-  return filterBuses(visible, lineFilter.value, {
-    favoriteRouteIds: favoriteRouteIds.value,
-    center: userIsNearNetwork.value ? userLocation.value : viewCenter.value,
-    selectedRouteId,
-  })
+  const shown = !isPhone.value ? visible : filterBuses(visible, lineFilter.value, mapFilterContext())
+  // autobuzul ales rămâne pe hartă chiar dacă filtrele l-ar ascunde
+  const chosen = selection.bus.value
+  return chosen && !shown.some(bus => bus.id === chosen.id) ? [...shown, chosen] : shown
+})
+
+const mapFilterContext = () => ({
+  favoriteRouteIds: favoriteRouteIds.value,
+  center: userIsNearNetwork.value ? userLocation.value : viewCenter.value,
+  selectedRouteId: props.selectedRouteId ?? null,
 })
 
 // ========================
@@ -1162,7 +1178,7 @@ let busLayerAdded = false
 // altfel setIcon ar înlocui elementul DOM și ar întrerupe animația de deplasare.
 const busIconSignatures = new Map<string, string>()
 
-function busIcon(bus: BusLocation, state: 'normal' | 'highlighted' | 'dimmed', color: string, delayed: boolean): L.DivIcon {
+function busIcon(bus: BusLocation, state: 'normal' | 'highlighted' | 'dimmed' | 'selected', color: string, delayed: boolean): L.DivIcon {
   const label = bus.routeNumber || String(bus.routeId)
   const heading = typeof bus.heading === 'number' ? Math.round(bus.heading / 10) * 10 : null
   const arrow = heading === null ? '' :
@@ -1190,35 +1206,38 @@ function renderBusMarkers(buses: BusLocation[]) {
   for (const bus of buses) {
     currentIds.add(bus.id)
     const isOnSelectedRoute = activeRouteId != null && bus.routeId === activeRouteId
-    const state = isOnSelectedRoute ? 'highlighted' : activeRouteId != null ? 'dimmed' : 'normal'
+    const isSelected = bus.id === selection.selectedId.value
+    const state = isSelected ? 'selected' : isOnSelectedRoute ? 'highlighted' : activeRouteId != null ? 'dimmed' : 'normal'
     const busColor = routeColors.value[bus.routeId] || '#5f6672'
     const delayed = isStaleBus(bus, now.value, DELAYED_AFTER_SECONDS)
-    busById.set(bus.id, bus)
     const signature = `${state}|${busColor}|${bus.routeNumber}|${delayed}|${typeof bus.heading === 'number' ? Math.round(bus.heading / 10) : '-'}`
-    const existing = busMarkerInstances.get(bus.id)
+    let marker = busMarkerInstances.get(bus.id)
+    const zIndexOffset = isSelected ? 2000 : isOnSelectedRoute ? 1000 : 0
 
-    if (existing) {
-      existing.setLatLng([bus.latitude, bus.longitude])
+    if (marker) {
+      marker.setLatLng([bus.latitude, bus.longitude])
       if (busIconSignatures.get(bus.id) !== signature) {
-        existing.setIcon(busIcon(bus, state, busColor, delayed))
-        existing.setZIndexOffset(isOnSelectedRoute ? 1000 : 0)
+        marker.setIcon(busIcon(bus, state, busColor, delayed))
+        marker.setZIndexOffset(zIndexOffset)
         busIconSignatures.set(bus.id, signature)
       }
-      const popup = existing.getPopup()
-      if (popup?.isOpen()) popup.setContent(buildBusPopupHTML(bus))
     } else {
-      const marker = L.marker([bus.latitude, bus.longitude], {
+      marker = L.marker([bus.latitude, bus.longitude], {
         icon: busIcon(bus, state, busColor, delayed),
-        zIndexOffset: isOnSelectedRoute ? 1000 : 0,
+        zIndexOffset,
         keyboard: true,
         title: `${t('busLine')} ${bus.routeNumber || bus.routeId}`
       })
-      marker.bindPopup(buildBusPopupHTML(bus), { ...popupOptions, offset: [0, -12] })
-      trackBusPopup(marker, bus.id)
+      const id = bus.id
+      marker.on('click', () => selectBus(id))
+      marker.on('keypress', event => {
+        if ((event as L.LeafletKeyboardEvent).originalEvent.key === 'Enter') selectBus(id)
+      })
       marker.addTo(busLayerGroup)
       busMarkerInstances.set(bus.id, marker)
       busIconSignatures.set(bus.id, signature)
     }
+    syncBusTip(marker, isSelected ? bus : null)
   }
 
   for (const [id, marker] of busMarkerInstances) {
@@ -1226,7 +1245,6 @@ function renderBusMarkers(buses: BusLocation[]) {
       marker.remove()
       busMarkerInstances.delete(id)
       busIconSignatures.delete(id)
-      busById.delete(id)
     }
   }
 }
@@ -1235,14 +1253,40 @@ watch(liveBuses, (buses) => {
   renderBusMarkers(buses)
 }, { deep: true })
 
-watch(() => props.selectedRouteId, () => {
+watch(() => props.selectedRouteId, (routeId) => {
+  if (routeId != null) {
+    // Pe telefon strângem panoul ca linia să se vadă
+    if (isPhone.value) sheetSnap.value = 'collapsed'
+    if (selection.bus.value && selection.bus.value.routeId !== routeId) selection.deselect()
+  }
   renderBusMarkers(liveBuses.value)
 })
+
+watch(selection.selectedId, () => renderBusMarkers(liveBuses.value))
+
+const selectBus = (id: string) => {
+  pinnedLocation.value = null
+  if (isPhone.value) sheetSnap.value = 'collapsed'
+  selection.select(id)
+}
+
+/** Eticheta „Sosește în … în N min” lângă autobuzul ales, doar cu un ETA real și proaspăt. */
+function syncBusTip(marker: L.Marker, bus: BusLocation | null) {
+  const eta = bus ? remainingEta(bus, Date.now()) : null
+  if (!bus || !eta) {
+    marker.unbindTooltip()
+    return
+  }
+  const text = escapeHtml(t('liveArrivesAt', '', { stop: bus.nextStationName!, eta }))
+  if (marker.getTooltip()) marker.setTooltipContent(text)
+  else marker.bindTooltip(text, { permanent: true, direction: 'top', offset: [0, -18], className: 'bus-tip', opacity: 1 })
+}
 
 // Toggle vizibilitate: ascunde autobuzele pentru direcții multimodale/transfer/alternative
 watch([showMultimodal, showTransfer, showAlternatives], ([multi, transfer, alternatives]) => {
   if (!map.value?.leafletObject) return
   if (multi || transfer || alternatives) {
+    selection.deselect()
     busLayerGroup.removeFrom(map.value.leafletObject)
     busLayerAdded = false
   } else {
@@ -1261,36 +1305,20 @@ const popupOptions: L.PopupOptions = {
   autoPanPaddingBottomRight: [72, 96]
 }
 
-const busById = new Map<string, BusLocation>()
-const routeStops = new Map<number, Station[]>()
+const routeStops = reactive(new Map<number, Station[]>())
 
-/** Stațiile liniei, pentru „ce urmează” din popup. Un eșec se reîncearcă la următoarea deschidere. */
+/** Stațiile liniei, pentru direcție și „apoi” din card. Un eșec se reîncearcă la următoarea alegere. */
 const loadRouteStops = async (routeId: number) => {
   if (routeStops.has(routeId)) return
   try {
     routeStops.set(routeId, await apiService.getRouteStations(routeId))
   } catch {
-    // fără lista de stații popup-ul arată doar următoarea stație
+    // fără lista de stații cardul arată doar următoarea stație
   }
 }
-
-function trackBusPopup(marker: L.Marker, id: string) {
-  marker.on('popupopen', async () => {
-    const popup = marker.getPopup()
-    const bus = busById.get(id)
-    if (!popup || !bus) return
-    // După prima poziționare nu mai mutăm harta la fiecare actualizare a autobuzului
-    popup.options.autoPan = false
-    popup.setContent(buildBusPopupHTML(bus))
-    await loadRouteStops(bus.routeId)
-    const latest = busById.get(id)
-    if (latest && popup.isOpen()) popup.setContent(buildBusPopupHTML(latest))
-  })
-  marker.on('popupclose', () => {
-    const popup = marker.getPopup()
-    if (popup) popup.options.autoPan = true
-  })
-}
+watch(() => selection.bus.value?.routeId, routeId => {
+  if (routeId != null) void loadRouteStops(routeId)
+})
 
 const getStatusLabel = (status: string | undefined): string => {
   switch (status) {
@@ -1301,43 +1329,26 @@ const getStatusLabel = (status: string | undefined): string => {
   }
 }
 
-const OCCUPANCY_KEYS = {
-  unknown: 'mapOccupancyUnknown',
-  low: 'mapOccupancyLow',
-  medium: 'mapOccupancyMedium',
-  high: 'mapOccupancyHigh'
-} as const
-
-const buildBusPopupHTML = (bus: BusLocation): string => {
+const busCard = computed(() => {
+  const bus = selection.bus.value
+  if (!bus) return null
   // „Apoi” doar pentru fluxul Firebase (simulatorul parcurge lista de stații a liniei în ordine)
   const stops = liveBusesStore.source === 'firebase' ? routeStops.get(bus.routeId) ?? [] : []
-  const { names, destination } = upcomingStops(stops, bus.nextStationId, bus.directionId)
-  const level = occupancyLevel(bus.occupancy)
+  const model = busCardModel(bus, secondNow.value, stops)
   const seenAt = timestampToMs(bus.timestamp)
-
-  return busPopupHtml({
-    color: getBusColor(bus.routeId),
+  const direction = model.destination
+    ? t('mapTowards', '', { name: model.destination })
+    : bus.directionId == null ? '' : bus.directionId === 1 ? t('returnDirection') : t('forwardDirection')
+  return {
     line: bus.routeNumber || String(bus.routeId),
+    color: routeColors.value[bus.routeId] || '#5f6672',
     routeName: bus.routeName || '',
-    directionLabel: destination
-      ? t('mapTowards', '', { name: destination })
-      : bus.directionId === 1 ? t('returnDirection') : t('forwardDirection'),
-    nextLabel: t('mapUpcoming'),
-    nextName: bus.nextStationName,
-    eta: formatEta(bus.nextStationEta),
-    upcoming: names,
-    statusLabel: getStatusLabel(bus.status),
-    statusTone: bus.status === 'at_station' ? 'ok' : bus.status === 'approaching' ? 'live' : 'neutral',
-    speedLabel: `${(bus.speed ?? 0).toFixed(0)} km/h`,
-    occupancyLabel: `${t('mapOccupancy')}: ${t(OCCUPANCY_KEYS[level])}`,
-    occupancyLevel: level,
-    occupancy: bus.occupancy ?? null,
-    updatedLabel: seenAt === null
-      ? undefined
-      : t('mapUpdated', '', { age: formatAge(now.value - seenAt, currentLanguage.value) }),
-    delayed: isStaleBus(bus, now.value, DELAYED_AFTER_SECONDS)
-  })
-}
+    direction,
+    status: getStatusLabel(bus.status),
+    model,
+    updated: seenAt === null ? '' : updatedText(seenAt, secondNow.value, currentLanguage.value, t)
+  }
+})
 
 // Cleanup la unmount
 onUnmounted(() => {
@@ -1357,6 +1368,13 @@ const onMapReady = (mapInstance: any) => {
     mapInstance.createPane('casingPane').style.zIndex = '390'
   }
 
+  // Cât se schimbă zoom-ul, markerii nu își mai animă separat deplasarea
+  const container: HTMLElement = mapInstance.getContainer()
+  mapInstance.on('zoomstart', () => container.classList.add('map-zooming'))
+  // și la `moveend`: un zoom întrerupt nu mai emite `zoomend`
+  mapInstance.on('zoomend moveend', () => requestAnimationFrame(() => container.classList.remove('map-zooming')))
+  leaflet.value = mapInstance
+
   if (pendingMapCenter.value) {
     mapInstance.setView(pendingMapCenter.value, pendingMapZoom.value, { animate: false })
     pendingMapCenter.value = null
@@ -1366,6 +1384,11 @@ const onMapReady = (mapInstance: any) => {
   updateViewCenter()
 
   mapInstance.on('click', async (e: any) => {
+    // cu un autobuz ales, prima apăsare pe hartă doar închide cardul
+    if (selection.selectedId.value !== null) {
+      selection.deselect()
+      return
+    }
     const { lat, lng } = e.latlng
     isPinLoading.value = true
     pinnedLocation.value = { lat, lon: lng, name: t('loadingAddress') }
@@ -1436,6 +1459,9 @@ onMounted(() => {
 // STAREA DATELOR LIVE
 // ========================
 const now = ref(Date.now())
+/** ceasul de o secundă pentru „actualizat acum N s” (markerii rămân pe cel de 5 s) */
+const secondNow = ref(Date.now())
+let secondTimer: ReturnType<typeof setInterval> | null = null
 const online = ref(navigator.onLine)
 /** după câteva secunde fără date încetăm să spunem „se conectează” */
 const liveSettled = ref(false)
@@ -1449,12 +1475,14 @@ const updateOnline = () => {
 
 onMounted(() => {
   clockTimer = setInterval(() => { now.value = Date.now() }, 5000)
+  secondTimer = setInterval(() => { if (!document.hidden) secondNow.value = Date.now() }, 1000)
   settleTimer = setTimeout(() => { liveSettled.value = true }, 6000)
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
 })
 onUnmounted(() => {
   if (clockTimer) clearInterval(clockTimer)
+  if (secondTimer) clearInterval(secondTimer)
   if (settleTimer) clearTimeout(settleTimer)
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
@@ -1488,7 +1516,7 @@ const statusText = computed((): { title: string; detail: string } => {
       let detail = busCountText(liveBusesStore.buses.length)
       const updated = latest === null
         ? ''
-        : t('mapUpdated', '', { age: formatAge(now.value - latest, currentLanguage.value) })
+        : updatedText(latest, secondNow.value, currentLanguage.value, t)
       if (routeId != null) {
         const line = routeNumbers.value[routeId] ?? String(routeId)
         const onLine = liveBusesStore.buses.filter(bus => bus.routeId === routeId).length
@@ -1516,6 +1544,53 @@ watch(routeColors, () => renderBusMarkers(liveBuses.value))
 const effectiveRouteColor = computed(() =>
   (props.selectedRouteId != null && routeColors.value[props.selectedRouteId]) || props.routeColor || '#2547c9'
 )
+
+const routeLayer = useRouteLayer({
+  map: leaflet,
+  stations: () => props.stations,
+  routeId: () => props.selectedRouteId ?? null,
+  color: () => effectiveRouteColor.value,
+  visible: () => !showMultimodal.value,
+  padding: () => isPhone.value
+    ? { topLeft: [32, PHONE_TOP_PX + 64], bottomRight: [32, PHONE_NAV_PX + SHEET_COLLAPSED_PX + 24] }
+    : { topLeft: [48, 64], bottomRight: [88, 112] },
+  beforeFit: () => selection.stopFollowing()
+})
+const routePath = routeLayer.path
+
+// Fără poziții live oferim estimări din orar, ca strat separat, oprit implicit
+const timetable = useTimetableBuses({
+  map: leaflet,
+  color: routeId => routeColors.value[routeId] || '#5f6672',
+  line: routeId => routeNumbers.value[routeId] ?? '?',
+  filter: vehicles => isPhone.value ? filterBuses(vehicles, lineFilter.value, mapFilterContext()) : vehicles,
+  selectedRouteId: () => props.selectedRouteId ?? null,
+  hidden: () => showMultimodal.value || showTransfer.value || showAlternatives.value,
+  t
+})
+
+const timetableMode = computed(() => {
+  const state = timetable.state.value
+  if (showMultimodal.value || showTransfer.value || showAlternatives.value) return 'none'
+  if (state === 'on' || state === 'loading' || state === 'failed') return state
+  const noLivePositions = liveBusesStore.buses.length === 0 &&
+    ['stale', 'empty', 'disconnected'].includes(liveStatus.value)
+  // fără lista liniilor nu am ști ce numere să scriem pe insigne
+  const linesKnown = Object.keys(routeNumbers.value).length > 0
+  return state === 'off' && noLivePositions && linesKnown && apiState.value !== 'down' ? 'offer' : 'none'
+})
+
+const toggleTimetable = () => {
+  if (timetable.state.value === 'off') void timetable.enable()
+  else timetable.disable()
+}
+
+// Pozițiile live și cele estimate nu stau niciodată amestecate pe hartă
+watch(hasLivePositions, live => {
+  if (!live || (timetable.state.value !== 'on' && timetable.state.value !== 'loading')) return
+  timetable.disable()
+  showToast(t('liveTimetableEnded'), 'info')
+})
 
 const shownRoute = computed(() => {
   if (routePath.value.length === 0 || showMultimodal.value || showTransfer.value) return null
@@ -1568,13 +1643,6 @@ const checkArrivalNotifications = throttle((buses: BusLocation[]) => {
 watch(() => liveBusesStore.buses, buses => checkArrivalNotifications(buses))
 onUnmounted(() => checkArrivalNotifications.cancel())
 
-// Funcție pentru a obține culoarea unui autobuz în funcție de routeId
-const getBusColor = (routeId: number): string => {
-  return routeColors.value[routeId] || '#2563eb'
-}
-
-
-
 const mapOptions = {
 
   // butoanele de zoom sunt în coloana de comenzi (MapControls)
@@ -1595,135 +1663,6 @@ const tileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
 // Mersul pe jos e desenat punctat în culoarea textului; autobuzele în culoarea liniei
 const walkLineColor = computed(() => isDarkMode.value ? '#f1efea' : '#16181d')
 const segment1Color = computed(() => showTransfer.value ? transferData.value.route1Color : multimodalData.value.busColor)
-
-
-
-// Funcție pentru a calcula traseul pe străzi folosind GTFS shapes
-const calculateStreetRoute = async (stations: Station[]) => {
-  if (stations.length < 2) {
-    routePath.value = []
-    return
-  }
-
-  isLoadingRoute.value = true
-  
-  try {
-    const route = await fetchOsrmRoute('driving', stations.map(st => ({ lat: st.latitude, lon: st.longitude })))
-    routePath.value = route?.path ?? stations.map(st => [st.latitude, st.longitude] as [number, number])
-  } finally {
-    isLoadingRoute.value = false
-  }
-}
-
-
-
-// Watch pentru modificări ale stațiilor - recalculează traseul
-
-watch(() => props.stations, (newStations) => {
-
-  if (newStations && newStations.length > 0) {
-
-    calculateStreetRoute(newStations)
-
-  } else {
-
-    routePath.value = []
-
-  }
-
-}, { immediate: true })
-
-
-
-// Watch pentru a adăuga săgeți când traseul se schimbă
-
-watch(routePath, async () => {
-
-  // Șterge decorațiile vechi indiferent de noua stare
-  if (activeRouteDecorators.length > 0) {
-    activeRouteDecorators.forEach((d: any) => d.remove())
-    activeRouteDecorators.length = 0
-  }
-
-  // Așteaptă ca polyline-ul să fie randat
-
-  await new Promise(resolve => setTimeout(resolve, 100))
-
-
-
-  if (routePolylineRef.value && routePath.value.length > 0) {
-
-    const polylineInstance = routePolylineRef.value.leafletObject
-
-
-
-    if (polylineInstance) {
-
-      
-
-      // Adaugă săgeți pe traseu pentru a arăta direcția
-
-      const LExtended = L as any
-
-      const arrowSymbol = LExtended.Symbol.arrowHead({
-
-        pixelSize: 12,
-
-        polygon: false,
-
-        pathOptions: { 
-
-          stroke: true, 
-
-          color: effectiveRouteColor.value,
-
-          weight: 3,
-
-          opacity: 0.9
-
-        }
-
-      })
-
-      
-
-      const decorator: any = LExtended.polylineDecorator(polylineInstance, {
-
-        patterns: [
-
-          { 
-
-            offset: '10%', 
-
-            repeat: 100, // O săgeată la fiecare 100 pixeli
-
-            symbol: arrowSymbol 
-
-          }
-
-        ]
-
-      })
-
-       if (map.value?.leafletObject) {
-
-        decorator.addTo(map.value.leafletObject)
-
-      }
-
-      activeRouteDecorators.push(decorator)
-
-      
-
-      // Adaugă decorator-ul pe hartă
-
-     
-
-    }
-
-  }
-
-})
 
 
 
@@ -1751,6 +1690,8 @@ function aboveSheet(lat: number, lon: number, atZoom: number): [number, number] 
 // Metodă pentru a centra harta pe o anumită locație
 
 const centerMap = (lat: number, lon: number, newZoom: number = 15) => {
+
+  selection.stopFollowing()
 
   const target = aboveSheet(lat, lon, newZoom)
 
@@ -1879,6 +1820,7 @@ const handleWalkingDirectionsRequested = (
     name: end.name
   }
   showDirections.value = true
+  selection.stopFollowing()
   
   // Centrează harta să includă ambele puncte
   const bounds = L.latLngBounds(
@@ -2470,12 +2412,10 @@ const handleMultimodalRouteRequested = async (
           if (shapeData && shapeData.points && shapeData.points.length > 0) {
             multimodalBusPath.value = trimShapeToStations(shapeData.points, startStation, endStation)
           } else {
-            await calculateStreetRoute(relevantStations)
-            multimodalBusPath.value = routePath.value
+            multimodalBusPath.value = await loadRoutePath(null, relevantStations)
           }
         } catch {
-          await calculateStreetRoute(relevantStations)
-          multimodalBusPath.value = routePath.value
+          multimodalBusPath.value = await loadRoutePath(null, relevantStations)
         }
         
         multimodalData.value = {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CircleHelp, CloudOff, LoaderCircle, RefreshCw, WifiOff, X } from 'lucide-vue-next'
+import { CalendarClock, CircleHelp, CloudOff, LoaderCircle, RefreshCw, WifiOff, X } from 'lucide-vue-next'
 import { useLanguage } from '@/composables/useLanguage'
 import type { ApiState } from '@/composables/useApiHealth'
 import type { LiveStatus } from '@/utils/mapStatus'
@@ -16,12 +16,17 @@ const props = defineProps<{
   route: { label: string; color: string } | null
   /** un panou de călătorie ocupă colțul: ascundem starea live și legenda */
   compact: boolean
+  /** stratul de poziții estimate din orar: nimic, oferit, se încarcă, pornit sau indisponibil */
+  timetable: 'none' | 'offer' | 'loading' | 'on' | 'failed'
+  /** câte curse sunt acum în desfășurare după orar */
+  timetableRunning: number | null
 }>()
 
 defineEmits<{
   closeRoute: []
   retry: []
   reload: []
+  toggleTimetable: []
 }>()
 
 const { t } = useLanguage()
@@ -45,6 +50,7 @@ const tone = computed(() => {
     </div>
 
     <div v-if="route" class="route-bar">
+      <span class="route-bar__label">{{ t('homeSelectedLine') }}</span>
       <span class="line-pill line-pill--lg" :style="{ background: route.color }">{{ route.label }}</span>
       <button type="button" class="route-bar__close" @click="$emit('closeRoute')">
         {{ t('closeRoute') }}
@@ -52,12 +58,38 @@ const tone = computed(() => {
       </button>
     </div>
 
+    <!-- cardul autobuzului ales -->
+    <slot />
+
+    <div v-if="timetable === 'on'" class="timetable-on" role="status">
+      <CalendarClock :size="18" aria-hidden="true" />
+      <span class="timetable-on__text">
+        <strong>{{ t('liveTimetableBadge') }}</strong>
+        <span v-if="timetableRunning === 0">{{ t('liveTimetableNone') }}</span>
+        <span v-else>{{ t('liveTimetableNotLive') }}</span>
+      </span>
+      <button type="button" class="timetable-btn" @click="$emit('toggleTimetable')">{{ t('liveTimetableHide') }}</button>
+    </div>
+    <button
+      v-else-if="timetable === 'offer' || timetable === 'loading'"
+      type="button"
+      class="timetable-btn timetable-btn--offer"
+      :aria-busy="timetable === 'loading'"
+      @click="$emit('toggleTimetable')"
+    >
+      <LoaderCircle v-if="timetable === 'loading'" :size="18" class="spin" aria-hidden="true" />
+      <CalendarClock v-else :size="18" aria-hidden="true" />
+      {{ timetable === 'loading' ? t('liveTimetableLoading') : t('liveTimetableShow') }}
+    </button>
+    <p v-else-if="timetable === 'failed'" class="timetable-failed" role="status">{{ t('liveTimetableUnavailable') }}</p>
+
     <template v-if="!compact">
       <div v-if="legendOpen" id="map-legend" class="legend">
         <h2 class="legend__title">{{ t('mapLegend') }}</h2>
         <ul>
           <li><span class="legend__icon"><span class="legend__bus">5</span></span>{{ t('mapLegendBus') }}</li>
           <li><span class="legend__icon"><span class="legend__bus legend__bus--delayed">5</span></span>{{ t('mapLegendDelayed') }}</li>
+          <li v-if="timetable === 'on'"><span class="legend__icon"><span class="legend__bus legend__bus--ghost">5</span></span>{{ t('liveLegendEstimate') }}</li>
           <li><span class="legend__icon"><span class="legend__stop"></span></span>{{ t('mapLegendStop') }}</li>
           <li><span class="legend__icon"><span class="legend__user"></span></span>{{ t('yourLocation') }}</li>
           <li><span class="legend__icon"><span class="legend__walk"></span></span>{{ t('mapLegendWalk') }}</li>
@@ -111,7 +143,10 @@ const tone = computed(() => {
 .status-chip,
 .route-bar,
 .legend,
-.api-banner {
+.api-banner,
+.timetable-on,
+.timetable-btn--offer,
+.timetable-failed {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-primary);
@@ -136,6 +171,7 @@ const tone = computed(() => {
 }
 
 .status-chip:focus-visible,
+.timetable-btn:focus-visible,
 .route-bar__close:focus-visible,
 .api-banner__btn:focus-visible {
   outline: none;
@@ -202,6 +238,62 @@ const tone = computed(() => {
   to { transform: rotate(360deg); }
 }
 
+.timetable-on {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 14px;
+  /* linie întreruptă: aceeași convenție ca insignele estimate */
+  border: 2px dashed var(--border-secondary);
+  font-size: 12px;
+}
+
+.timetable-on > svg {
+  flex-shrink: 0;
+}
+
+.timetable-on__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.timetable-on__text strong {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.timetable-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+}
+
+.timetable-btn--offer {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--bg-primary);
+}
+
+.timetable-failed {
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
 .route-bar {
   display: flex;
   align-items: center;
@@ -212,6 +304,15 @@ const tone = computed(() => {
 
 .route-bar .line-pill {
   border-radius: var(--radius-full);
+}
+
+/* pe desktop eticheta e deja în starea de jos */
+.route-bar__label {
+  display: none;
+  padding-left: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .route-bar__close {
@@ -313,6 +414,12 @@ const tone = computed(() => {
   line-height: 1;
 }
 
+.legend__bus--ghost {
+  background: var(--bg-primary);
+  border: 2px dashed var(--accent-primary);
+  color: var(--accent-primary);
+}
+
 .legend__bus--delayed {
   opacity: 0.55;
   filter: grayscale(0.8);
@@ -355,6 +462,10 @@ const tone = computed(() => {
   .status-chip,
   .legend {
     display: none;
+  }
+
+  .route-bar__label {
+    display: inline;
   }
 }
 
