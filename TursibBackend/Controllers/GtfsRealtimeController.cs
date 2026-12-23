@@ -35,7 +35,10 @@ namespace TursibBackend.Controllers
                 .ToDictionary(t => t.VehicleId, t => t.Match!, StringComparer.Ordinal);
             var startDate = _twin.Network?.ServiceDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
 
-            var feed = GtfsRealtimeFeedBuilder.Build(_state.Snapshot(), DateTimeOffset.UtcNow, matches, startDate);
+            var startDates = _twin.Snapshot()   // a bus still on yesterday's trip keeps yesterday's date
+                .Where(t => t.ServiceDate is not null)
+                .ToDictionary(t => t.VehicleId, t => t.ServiceDate!.Value.ToString("yyyyMMdd", CultureInfo.InvariantCulture), StringComparer.Ordinal);
+            var feed = GtfsRealtimeFeedBuilder.Build(_state.Snapshot(), DateTimeOffset.UtcNow, matches, startDate, startDates);
             return Serve(feed, format);
         }
 

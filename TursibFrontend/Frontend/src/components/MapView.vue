@@ -442,6 +442,12 @@ const selectBus = (id: string) => {
   selection.select(id)
 }
 
+// Cu tastatura: focusul intră în card, altfel rămâne pe markerul din spatele lui
+const selectBusByKeyboard = (id: string) => {
+  selectBus(id)
+  void nextTick(() => (busCardRef.value?.$el as HTMLElement | undefined)?.querySelector('button')?.focus())
+}
+
 // Markerii autobuzelor live (Leaflet imperativ, pentru animație lină)
 const busLayer = useBusLayer({
   map: () => map.value?.leafletObject,
@@ -454,6 +460,7 @@ const busLayer = useBusLayer({
   showTransfer: () => showTransfer.value,
   showAlternatives: () => showAlternatives.value,
   onSelect: selectBus,
+  onKeyboardSelect: selectBusByKeyboard,
   onHidden: () => selection.deselect(),
   t
 })

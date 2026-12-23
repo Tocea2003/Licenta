@@ -20,6 +20,7 @@ public static class HeadwayEvaluator
         {
             if (twin.Match is not { } match) continue;                    // unmatched: no trip, no position on the line
             if (now - twin.UnixTime > maxAgeSec) continue;                // stopped reporting
+            if (twin.ServiceDate is { } date && date != net.ServiceDate) continue; // matched on another day
             var map = CanonicalMapper.MapFor(match, net);
             if (map is null) continue;                                    // pattern has no stop in common with the canonical one
 

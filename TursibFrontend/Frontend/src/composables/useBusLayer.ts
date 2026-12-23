@@ -26,6 +26,8 @@ export interface BusLayerOptions {
   showTransfer: () => boolean
   showAlternatives: () => boolean
   onSelect: (id: string) => void
+  /** Enter pe marker; fără el se folosește onSelect */
+  onKeyboardSelect?: (id: string) => void
   /** autobuzele tocmai au fost ascunse */
   onHidden: () => void
   t: (key: string, fallback?: string, params?: Record<string, string | number>) => string
@@ -106,7 +108,7 @@ export function useBusLayer(options: BusLayerOptions) {
         const id = bus.id
         marker.on('click', () => options.onSelect(id))
         marker.on('keypress', event => {
-          if ((event as L.LeafletKeyboardEvent).originalEvent.key === 'Enter') options.onSelect(id)
+          if ((event as L.LeafletKeyboardEvent).originalEvent.key === 'Enter') (options.onKeyboardSelect ?? options.onSelect)(id)
         })
         marker.addTo(group)
         markers.set(bus.id, marker)

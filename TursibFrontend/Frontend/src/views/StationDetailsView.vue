@@ -280,9 +280,9 @@ const loadStationData = async () => {
     // Utilizatorul a trecut între timp la altă stație
     if (id !== stationId.value) return
 
+    routes.value = expectList(stationRoutes)
+    schedule.value = expectList(stationSchedule)
     station.value = details
-    routes.value = stationRoutes
-    schedule.value = stationSchedule
     tick()
     updatedAt.value = Date.now()
     remember(details)

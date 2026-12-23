@@ -876,7 +876,10 @@ const debouncedOriginInput = () => {
   if (originDebounceTimer) clearTimeout(originDebounceTimer)
   if (!planOriginQuery.value.trim()) { originSuggestions.value = []; return }
   originDebounceTimer = window.setTimeout(async () => {
-    originSuggestions.value = await getSuggestions(planOriginQuery.value)
+    const query = planOriginQuery.value
+    const found = await getSuggestions(query)
+    // Textul s-a schimbat între timp: răspunsul nu mai e al lui
+    if (planOriginQuery.value === query) originSuggestions.value = found
   }, 300)
 }
 const debouncedDestInput = () => {
@@ -884,7 +887,10 @@ const debouncedDestInput = () => {
   if (destDebounceTimer) clearTimeout(destDebounceTimer)
   if (!planDestQuery.value.trim()) { destSuggestions.value = []; return }
   destDebounceTimer = window.setTimeout(async () => {
-    destSuggestions.value = await getSuggestions(planDestQuery.value)
+    const query = planDestQuery.value
+    const found = await getSuggestions(query)
+    // Textul s-a schimbat între timp: răspunsul nu mai e al lui
+    if (planDestQuery.value === query) destSuggestions.value = found
   }, 300)
 }
 

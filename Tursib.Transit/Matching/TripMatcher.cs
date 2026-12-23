@@ -91,8 +91,8 @@ public sealed record MatcherOptions(
 /// challenger streak, delay EMA) is kept internally, keyed by vehicle id.
 /// </para>
 /// <para>
-/// v1 simplification: trips that belong to the previous service day but run past 24:00 are not
-/// considered (see ADR-007). Each day is matched on its own network.
+/// Each call is matched on the one network it is given. For a bus on a 24:xx trip after midnight
+/// the caller passes the previous day's network and seconds past 86 400 (see ADR-007).
 /// </para>
 /// </summary>
 public sealed class TripMatcher
@@ -251,7 +251,9 @@ public sealed class TripMatcher
             var shape = net.ShapeOf(pattern);
             var hproj = ProjectTrip(held);
             var finished = hproj.DistanceAlongM >= pattern.StopDistM[^1] - 1.0
-                           || serviceSec > held.EndSec + FinishedGraceSec;
+                           || serviceSec > held.EndSec + FinishedGraceSec
+                           // Not due for hours: the same trip id on the next service day, not this run.
+                           || serviceSec < held.StartSec - _opt.EarlyWindowSec;
 
             if (!finished)
             {

@@ -69,6 +69,16 @@ describe('station board', () => {
     await wrapper.get('.timetable-toggle').trigger('click')
     expect(wrapper.findAll('.timetable-times li').map(li => li.text())).toEqual(['06:00', '21:10'])
   })
+
+  it('shows the error state when the API answers with something that is not a list', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.getStationSchedule.mockResolvedValue('<!doctype html>')
+    const wrapper = mount(StationDetailsView, { global })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(t('stationLoadError'))
+    expect(wrapper.find('.departure').exists()).toBe(false)
+  })
 })
 
 describe('tickets page', () => {
@@ -98,6 +108,28 @@ describe('tickets page', () => {
     await wrapper.get('input[value="weekly"]').setValue()
     expect(payLink()).toEqual({ path: '/tickets/checkout', query: { type: 'weekly' } })
     expect(wrapper.text()).toContain('24,00 lei')
+  })
+
+  it('keeps a ticket shown full screen when it expires, and drops it on close', async () => {
+    vi.useFakeTimers()
+    getMyTickets.mockResolvedValue([{
+      id: 3, ticketType: 'single', priceRon: 3.5, status: 'active', qrToken: 'fedcba9876543210',
+      purchasedAt: new Date().toISOString(), validFrom: new Date().toISOString(),
+      validUntil: new Date(Date.now() + 5_000).toISOString()
+    }])
+    const wrapper = mount(TicketsView, { global, attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.active-ticket .active-show').trigger('click')
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(document.body.querySelector('.full-ticket')).not.toBeNull()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    await flushPromises()
+    expect(document.body.querySelector('.full-ticket')).toBeNull()
+    expect(wrapper.find('.active-ticket').exists()).toBe(false)
+    wrapper.unmount()
+    vi.useRealTimers()
   })
 })
 

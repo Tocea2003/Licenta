@@ -16,7 +16,12 @@
       />
 
       <!-- Biletul activ: QR + timp rămas -->
-      <ActiveTicketCard v-if="activeTicket" :ticket="activeTicket" />
+      <ActiveTicketCard
+        v-if="shownTicket"
+        :key="shownTicket.id"
+        :ticket="shownTicket"
+        @full="open => fullTicket = open ? shownTicket : null"
+      />
 
       <!-- Cumpără -->
       <section class="pg-section" :aria-label="t('buySection')">
@@ -62,7 +67,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { AlertTriangle, ChevronDown, Ticket as TicketIcon, WifiOff } from 'lucide-vue-next'
 import PageHeader from '@/components/page/PageHeader.vue'
@@ -109,6 +114,10 @@ const activeTicket = computed(() =>
     .filter(ticket => effectiveTicketStatus(ticket, new Date(now.value)) === 'active')
     .sort((a, b) => new Date(b.validUntil).getTime() - new Date(a.validUntil).getTime())[0] ?? null
 )
+
+// Un bilet arătat la control rămâne pe ecran ca „expirat”, nu dispare
+const fullTicket = shallowRef<Ticket | null>(null)
+const shownTicket = computed(() => fullTicket.value ?? activeTicket.value)
 
 const pastTickets = computed(() => tickets.value.filter(ticket => ticket.id !== activeTicket.value?.id))
 

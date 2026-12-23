@@ -19,7 +19,7 @@ de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e op�
 | 4A — headway + detecție bus bunching | ✅ PR #26, #30, #33 |
 | 4B — politici de holding + experimente offline | ✅ PR #27; pe linii reale: PR #36 (`docs/experiments/stage4-holding-real-lines.md`) |
 | 4D — consola dispecer (Marey, headway, episoade) | ✅ PR #28, #31, #34 (actualizare live prin SignalR, verificată în browser) |
-| 4C — bucla de control live prin MQTT | ✅ implementată și testată în proces (ADR-013), oprită implicit; de verificat cap-coadă pe brokeri reali și de măsurat efectul |
+| 4C — bucla de control live prin MQTT | ✅ implementată (ADR-013), oprită implicit; verificată manual pe brokeri reali (23 dec.: 21 de comenzi, 16 aplicate); efectul nemăsurat |
 | 1 — documentație SE (cerințe, C4, scenarii de calitate, trasabilitate) | ✅ PR #29, actualizată cu etapele 4 și 5 |
 | 5A — observabilitate (`/metrics`, sănătate, Grafana) | ✅ PR #32 |
 | 5B — teste de încărcare și de toleranță la erori | ✅ PR #35 (`docs/experiments/stage5-load-and-resilience.md`) |

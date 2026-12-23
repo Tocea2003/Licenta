@@ -17,7 +17,8 @@ public static class GtfsRealtimeFeedBuilder
         IEnumerable<ContractPosition> positions,
         DateTimeOffset now,
         IReadOnlyDictionary<string, TripMatch>? matches = null,
-        string? startDate = null)
+        string? startDate = null,
+        IReadOnlyDictionary<string, string>? startDateByVehicle = null)
     {
         var feed = new FeedMessage
         {
@@ -33,7 +34,7 @@ public static class GtfsRealtimeFeedBuilder
         {
             TripMatch? match = null;
             matches?.TryGetValue(p.VehicleId, out match);
-            feed.Entity.Add(ToEntity(p, match, startDate));
+            feed.Entity.Add(ToEntity(p, match, startDateByVehicle?.GetValueOrDefault(p.VehicleId) ?? startDate));
         }
 
         return feed;

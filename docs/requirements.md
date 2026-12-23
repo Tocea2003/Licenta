@@ -111,7 +111,7 @@ flota reală e în afara scopului, ADR-010; bucla din ADR-013 comandă doar flot
 
 | ID | Cerință | Prioritate | Rațiune | Stare |
 |---|---|---|---|---|
-| REQ-F-26 | Cu `Control:Enabled` (oprit implicit), twin-ul decide la stațiile de control, cu politicile de holding, cât să aștepte un autobuz, trimite sfatul prin MQTT, simulatorul îl aplică și răspunde, iar consola dispecerului arată sfatul și starea lui (trimis, aplicat, expirat). | Should | Închide bucla: rezultatul experimentelor aplicat pe fluxul live. | implementat (ADR-013), testat în proces; netestat cap-coadă pe brokeri și fără măsurare a efectului |
+| REQ-F-26 | Cu `Control:Enabled` (oprit implicit), twin-ul decide la stațiile de control, cu politicile de holding, cât să aștepte un autobuz, trimite sfatul prin MQTT, simulatorul îl aplică și răspunde, iar consola dispecerului arată sfatul și starea lui (trimis, aplicat, expirat). | Should | Închide bucla: rezultatul experimentelor aplicat pe fluxul live. | implementat (ADR-013), testat în proces și într-o rulare manuală pe brokeri (23 dec.: 21 de comenzi, 16 aplicate); efectul nu e măsurat |
 
 Control în bucla închisă pe flota reală (comenzi către șoferi) este în afara scopului (ADR-010); bucla
 din REQ-F-26 comandă doar flota simulată.

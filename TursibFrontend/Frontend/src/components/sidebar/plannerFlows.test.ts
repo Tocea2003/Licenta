@@ -227,3 +227,21 @@ describe('planner races', () => {
     expect(fields()[0]!.find('.field-value').text()).toBe('Gara')
   })
 })
+
+describe('planner suggestions', () => {
+  it('drops an answer for text that is no longer in the field', async () => {
+    vi.useFakeTimers()
+    let answer: (found: GeocodingResult[]) => void = () => {}
+    vi.mocked(searchAddresses).mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    open()
+    const field = wrapper.get(`input[placeholder="${t('originPlaceholder')}"]`)
+
+    await field.setValue('Gar')
+    await vi.advanceTimersByTimeAsync(300)
+    await field.setValue('')
+    answer([])
+    await flushPromises()
+
+    expect(wrapper.find('.autocomplete').exists()).toBe(false)
+  })
+})
