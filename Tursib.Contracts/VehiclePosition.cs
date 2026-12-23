@@ -78,6 +78,37 @@ public static class Topics
             : null;
     }
 
+    /// <summary>MQTT topic filter a device (the simulator) subscribes to for holding commands.</summary>
+    public const string MqttCommandFilter = "tursib/vehicles/+/+/command";
+
+    /// <summary>MQTT topic filter the backend subscribes to for the devices' answers.</summary>
+    public const string MqttCommandAckFilter = "tursib/vehicles/+/+/command/ack";
+
+    /// <summary>MQTT topic the backend publishes a <see cref="HoldCommand"/> for one vehicle on (stage 4C).</summary>
+    public static string MqttCommand(int routeId, string vehicleId) => $"tursib/vehicles/{routeId}/{vehicleId}/command";
+
+    /// <summary>MQTT topic the device answers on with a <see cref="HoldCommandAck"/>.</summary>
+    public static string MqttCommandAck(int routeId, string vehicleId) => $"{MqttCommand(routeId, vehicleId)}/ack";
+
+    /// <summary>Route and vehicle of "tursib/vehicles/{routeId}/{vehicleId}/command"; null for another shape.</summary>
+    public static (int RouteId, string VehicleId)? FromMqttCommandTopic(string topic)
+    {
+        var parts = topic.Split('/');
+        return parts.Length == 5 && parts[4] == "command" ? FromVehicleParts(parts) : null;
+    }
+
+    /// <summary>Route and vehicle of "tursib/vehicles/{routeId}/{vehicleId}/command/ack"; null for another shape.</summary>
+    public static (int RouteId, string VehicleId)? FromMqttCommandAckTopic(string topic)
+    {
+        var parts = topic.Split('/');
+        return parts.Length == 6 && parts[4] == "command" && parts[5] == "ack" ? FromVehicleParts(parts) : null;
+    }
+
+    private static (int RouteId, string VehicleId)? FromVehicleParts(string[] parts) =>
+        parts[0] == "tursib" && parts[1] == "vehicles" && int.TryParse(parts[2], out var routeId) && parts[3].Length > 0
+            ? (routeId, parts[3])
+            : null;
+
     /// <summary>Kafka topic with validated positions, keyed by vehicle id.</summary>
     public const string KafkaVehiclePositions = "vehicle-positions";
 
@@ -96,12 +127,28 @@ public static class ContractJson
     public static byte[] Serialize(VehiclePosition position) =>
         JsonSerializer.SerializeToUtf8Bytes(position, Options);
 
+    public static byte[] Serialize(HoldCommand command) => JsonSerializer.SerializeToUtf8Bytes(command, Options);
+
+    public static byte[] Serialize(HoldCommandAck ack) => JsonSerializer.SerializeToUtf8Bytes(ack, Options);
+
     /// <summary>Returns null instead of throwing on malformed JSON.</summary>
-    public static VehiclePosition? TryDeserialize(ReadOnlySpan<byte> json)
+    public static VehiclePosition? TryDeserialize(ReadOnlySpan<byte> json) => TryRead<VehiclePosition>(json);
+
+    /// <summary>Null on malformed JSON, a missing id or an unknown schema version.</summary>
+    public static HoldCommand? TryDeserializeCommand(ReadOnlySpan<byte> json) =>
+        TryRead<HoldCommand>(json) is { SchemaVersion: HoldCommand.CurrentSchemaVersion } c
+        && !string.IsNullOrEmpty(c.CommandId) && !string.IsNullOrEmpty(c.VehicleId) ? c : null;
+
+    /// <summary>Null on malformed JSON, a missing id or an unknown schema version.</summary>
+    public static HoldCommandAck? TryDeserializeAck(ReadOnlySpan<byte> json) =>
+        TryRead<HoldCommandAck>(json) is { SchemaVersion: HoldCommand.CurrentSchemaVersion } a
+        && !string.IsNullOrEmpty(a.CommandId) && !string.IsNullOrEmpty(a.VehicleId) ? a : null;
+
+    private static T? TryRead<T>(ReadOnlySpan<byte> json) where T : class
     {
         try
         {
-            return JsonSerializer.Deserialize<VehiclePosition>(json, Options);
+            return JsonSerializer.Deserialize<T>(json, Options);
         }
         catch (JsonException)
         {

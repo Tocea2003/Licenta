@@ -62,6 +62,8 @@ builder.Services.AddSingleton<LiveVehicleState>();
 // Digital twin state: also always registered, so /api/twin/* and /gtfs-rt/trip-updates return
 // empty (not 500) when the twin is off. The TwinService that fills it is added by the pipeline.
 builder.Services.AddSingleton<TursibBackend.Services.Twin.NetworkState>();
+// Live holding control (ADR-013): the state always exists so /api/control/advice answers "off"
+builder.Services.AddSingleton<TursibBackend.Services.Control.ControlState>();
 var eventPipelineEnabled = builder.Services.AddEventPipeline(builder.Configuration);
 // Prometheus metrics and health endpoints (ADR-011)
 builder.Services.AddObservability();

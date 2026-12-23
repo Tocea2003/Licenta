@@ -79,6 +79,13 @@ public sealed class SimulationEngine
     private readonly List<StopEvent> _stopEvents = [];
     private readonly List<HoldRecord> _holds = [];
 
+    // Holds requested from outside for a stop the vehicle has not reached yet (stage 4C). Empty
+    // unless RequestHold is called, so offline runs behave exactly as without it.
+    private readonly Dictionary<(string TripId, int StopIndex), PendingExternalHold> _requested = new();
+    private readonly List<ExternalHold> _appliedExternal = [];
+
+    private readonly record struct PendingExternalHold(string VehicleId, int HoldSec);
+
     private double _simTime;          // time fully processed by the event loop
     private bool _recordTrajectories;
 
@@ -178,6 +185,46 @@ public sealed class SimulationEngine
         _plannedDeparture[(v.Trip.RouteId, v.Trip.DirectionId, stopId)] = v.PhaseEnd;
         _holds.Add(new HoldRecord(vehicleId, v.Trip.TripId, stopId, holdSec, NowSec));
         return true;
+    }
+
+    /// <summary>
+    /// A hold asked for from outside (live control, stage 4C) for <paramref name="vehicleId"/> at
+    /// <paramref name="stopId"/>. A vehicle dwelling there gets it at once; for a stop still ahead
+    /// on its trip it is kept and added when the vehicle arrives (reported by
+    /// <see cref="DrainAppliedHolds"/> in both cases). The terminus cannot hold.
+    /// </summary>
+    public ExternalHoldTicket RequestHold(string vehicleId, int stopId, int holdSec)
+    {
+        var v = _vehicles.FirstOrDefault(x =>
+            x.VehicleId == vehicleId && x.Phase is Phase.Running or Phase.Dwelling or Phase.Holding);
+        if (v is null || holdSec <= 0) return new(ExternalHoldStatus.UnknownVehicle, null, -1);
+
+        var tripId = v.Trip.TripId;
+        if (v.Pattern.StopIds[v.Idx] == stopId && ApplyHold(vehicleId, stopId, holdSec))
+        {
+            _appliedExternal.Add(new ExternalHold(vehicleId, tripId, v.Idx, stopId, holdSec, NowSec));
+            return new(ExternalHoldStatus.Applied, tripId, v.Idx);
+        }
+
+        for (var i = v.Idx + 1; i < v.Pattern.StopCount - 1; i++)
+        {
+            if (v.Pattern.StopIds[i] != stopId) continue;
+            _requested[(tripId, i)] = new PendingExternalHold(vehicleId, holdSec);
+            return new(ExternalHoldStatus.Pending, tripId, i);
+        }
+        return new(ExternalHoldStatus.StopNotAhead, tripId, -1);
+    }
+
+    /// <summary>Drops a pending hold; false when there is none (already applied, or never asked).</summary>
+    public bool CancelHold(string tripId, int stopIndex) => _requested.Remove((tripId, stopIndex));
+
+    /// <summary>External holds applied since the previous call.</summary>
+    public IReadOnlyList<ExternalHold> DrainAppliedHolds()
+    {
+        if (_appliedExternal.Count == 0) return [];
+        var result = _appliedExternal.ToArray();
+        _appliedExternal.Clear();
+        return result;
     }
 
     private void BuildVehicles()
@@ -452,6 +499,12 @@ public sealed class SimulationEngine
         // Boarding ends at readySec; a control stop may then hold the vehicle (stage 4).
         var readySec = arrSec + dwell;
         var hold = DecideHold(v, arrIdx, stopId, arrSec, h, readySec, arrSec - t.ArrSec[arrIdx]);
+        if (_requested.Remove((t.TripId, arrIdx), out var requested))
+        {
+            hold += requested.HoldSec;
+            _holds.Add(new HoldRecord(v.VehicleId!, t.TripId, stopId, requested.HoldSec, readySec));
+            _appliedExternal.Add(new ExternalHold(v.VehicleId!, t.TripId, arrIdx, stopId, requested.HoldSec, readySec));
+        }
         if (hold > 0) boardings += HoldBoardings(v, arrIdx, hold);
         _plannedDeparture[(t.RouteId, t.DirectionId, stopId)] = readySec + hold;
         _leaderScheduledDep[(t.RouteId, t.DirectionId, stopId)] = t.DepSec[arrIdx];

@@ -85,6 +85,28 @@ public sealed record StopEvent(
 /// <summary>A hold that was applied to a vehicle (empty under no-control).</summary>
 public sealed record HoldRecord(string VehicleId, string TripId, int StopId, double HoldSec, double AtSec);
 
+/// <summary>What happened to a hold asked for from outside the engine (stage 4C).</summary>
+public enum ExternalHoldStatus
+{
+    /// <summary>The vehicle is at the stop and its departure was pushed back.</summary>
+    Applied,
+
+    /// <summary>The stop is ahead; the hold is added on arrival.</summary>
+    Pending,
+
+    /// <summary>No vehicle with that id is on the road (or the hold is not positive).</summary>
+    UnknownVehicle,
+
+    /// <summary>The vehicle already left the stop, or its trip does not hold there.</summary>
+    StopNotAhead
+}
+
+/// <summary>The engine's answer to <see cref="SimulationEngine.RequestHold"/>.</summary>
+public readonly record struct ExternalHoldTicket(ExternalHoldStatus Status, string? TripId, int StopIndex);
+
+/// <summary>An external hold that was added to a vehicle's departure.</summary>
+public sealed record ExternalHold(string VehicleId, string TripId, int StopIndex, int StopId, int HoldSec, double AtSec);
+
 /// <summary>A single trajectory sample: time (service-day seconds) and distance along the pattern shape.</summary>
 public readonly record struct TrajectorySample(double TSec, double DistM);
 

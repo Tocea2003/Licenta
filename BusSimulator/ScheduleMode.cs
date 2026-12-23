@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tursib.Contracts;
+using Tursib.Transit.Control;
 using Tursib.Transit.Gtfs;
 using Tursib.Transit.Network;
 using Tursib.Transit.Simulation;
@@ -44,6 +45,10 @@ namespace BusSimulator
             var engine = new SimulationEngine(net, scenario, new SimulationOptions(Seed: seed));
             engine.Step(Math.Max(0, nowSec - startSec)); // catch up to real time
             Console.WriteLine($"▶️  Clock at {GtfsTime.Format(nowSec)} (offset {offsetMin} min); {engine.Vehicles.Count} vehicles under way.");
+            // Live control (stage 4C): with an MQTT feed the buses also take holding commands.
+            var executor = new HoldCommandExecutor(engine, requireTripMatch: sendTripId);
+            await using var commands = await CommandListener.FromEnvironmentAsync();
+
             Console.WriteLine("📡 Publishing simulated positions every ~0.5 s. Press Ctrl+C to stop.\n");
 
             var lastWall = DateTimeOffset.UtcNow;
@@ -53,9 +58,12 @@ namespace BusSimulator
                 var wall = DateTimeOffset.UtcNow;
                 var dt = (wall - lastWall).TotalSeconds;
                 lastWall = wall;
-                if (dt > 0) engine.Step(dt);
-
                 var unix = wall.ToUnixTimeSeconds();
+                if (commands is not null)
+                    await commands.PumpAsync(executor, routeIds, Math.Max(0, dt), unix);
+                else if (dt > 0)
+                    engine.Step(dt);
+
                 var updates = new List<Task>();
                 foreach (var v in engine.Vehicles)
                     updates.Add(publisher.PublishAsync(ToPosition(v, net, routeMeta, sendTripId, unix)));
