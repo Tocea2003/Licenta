@@ -16,7 +16,11 @@ export interface BusFilterContext {
   selectedRouteId: number | null
 }
 
-export function filterBuses(buses: BusLocation[], filter: LineFilter, context: BusFilterContext): BusLocation[] {
+export function filterBuses<T extends Pick<BusLocation, 'routeId' | 'latitude' | 'longitude'>>(
+  buses: T[],
+  filter: LineFilter,
+  context: BusFilterContext,
+): T[] {
   const { favoriteRouteIds, center, selectedRouteId } = context
   if (filter === 'favorites' && favoriteRouteIds) {
     return buses.filter(bus => bus.routeId === selectedRouteId || favoriteRouteIds.has(bus.routeId))

@@ -7,6 +7,10 @@ import { useLanguage } from '@/composables/useLanguage'
 import OnboardingTutorial from '@/components/OnboardingTutorial.vue'
 import HomeView from '@/views/HomeView.vue'
 import BottomNav from '@/components/BottomNav.vue'
+import AppBar from '@/components/shell/AppBar.vue'
+import type { ShellPlace } from '@/components/shell/ShellSearch.vue'
+import { PHONE_QUERY, useMediaQuery } from '@/composables/useMediaQuery'
+import type { Station } from '@/services/apiService'
 import '@/assets/pages.css'
 import { X } from 'lucide-vue-next'
 
@@ -39,6 +43,25 @@ const isPanelRoute = computed(() =>
 
 function goHome() {
   router.push('/')
+}
+
+// Pe ecrane late: bară de sus, iar paginile iau locul panoului din stânga. Telefonul rămâne ca înainte.
+const isPhone = useMediaQuery(PHONE_QUERY)
+const showShell = computed(() => !isFullPageRoute.value && !isPhone.value)
+
+const homeRef = ref<InstanceType<typeof HomeView> | null>(null)
+
+const showStation = async (station: Station) => {
+  await router.push(`/station/${station.id}`)
+  homeRef.value?.showAddress({ lat: station.latitude, lon: station.longitude, name: station.name })
+}
+const showLine = async (routeId: number) => {
+  await router.push('/')
+  homeRef.value?.showLine(routeId)
+}
+const showPlace = async (place: ShellPlace) => {
+  await router.push('/')
+  homeRef.value?.showAddress(place)
 }
 
 // Titlul din bara panoului apare după ce titlul paginii a ieșit din ecran
@@ -96,17 +119,36 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     @close="showOnboarding = false"
   />
 
+  <AppBar
+    v-if="showShell"
+    :tab="homeRef?.activeTab ?? 'plan'"
+    :stations="homeRef?.stations ?? []"
+    :stations-status="homeRef?.stationsStatus ?? 'loading'"
+    @station="showStation"
+    @line="showLine"
+    @place="showPlace"
+    @retry-stations="homeRef?.retryStations()"
+  />
+
   <!-- Map always visible in background for all non-admin/auth routes.
-       `inert` cât timp panoul e deschis, ca focusul să nu ajungă în spatele lui. -->
-  <HomeView v-if="!isFullPageRoute" class="map-background" :inert="isPanelRoute" />
+       `inert` cât timp panoul de pe telefon e deschis, ca focusul să nu ajungă în spatele lui;
+       pe ecrane late harta rămâne folosibilă lângă pagină. -->
+  <HomeView
+    v-if="!isFullPageRoute"
+    ref="homeRef"
+    class="map-background"
+    :class="{ 'map-background--shell': showShell }"
+    :inert="isPanelRoute && !showShell"
+  />
 
   <!-- Panel overlay for secondary routes (tickets, settings, favorites, etc.) -->
-  <Transition name="panel-slide">
+  <Transition :name="showShell ? 'shell-page' : 'panel-slide'">
     <div
       v-if="isPanelRoute"
       class="panel-overlay"
-      role="dialog"
-      aria-modal="true"
+      :class="{ 'panel-overlay--shell': showShell }"
+      :role="showShell ? 'region' : 'dialog'"
+      :aria-modal="showShell ? undefined : 'true'"
       :aria-label="panelTitle || 'Tursib'"
       @click.self="goHome"
     >
@@ -118,7 +160,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             <X :size="20" aria-hidden="true" />
           </button>
         </div>
-        <RouterView />
+        <RouterView v-slot="{ Component: Page, route: pageRoute }">
+          <!-- Cheia e numele rutei: /station/1 → /station/2 păstrează aceeași pagină, ca înainte -->
+          <Transition name="shell-swap" :css="showShell" :mode="showShell ? 'out-in' : undefined">
+            <div :key="String(pageRoute.name)" class="panel-page">
+              <component :is="Page" />
+            </div>
+          </Transition>
+        </RouterView>
       </div>
       <!-- Pe telefon tab-urile rămân la îndemână și cu un panou deschis -->
       <BottomNav />
@@ -138,11 +187,21 @@ html, body, #app {
   font-family: var(--font-sans);
 }
 
+/* ---- Cadrul de pe ecrane late ---- */
+:root {
+  --shell-bar-height: calc(64px + env(safe-area-inset-top, 0px));
+  --shell-panel-width: min(420px, 44vw);
+}
+
 /* ---- Map always in background ---- */
 .map-background {
   position: fixed !important;
   inset: 0;
   z-index: 0;
+}
+
+.map-background.map-background--shell {
+  top: var(--shell-bar-height);
 }
 
 /* ---- Panel overlay backdrop ---- */
@@ -177,6 +236,16 @@ html, body, #app {
 }
 
 .panel-sheet > :not(.panel-header) {
+  flex-shrink: 0;
+}
+
+.panel-page {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel-page > * {
   flex-shrink: 0;
 }
 
@@ -296,6 +365,38 @@ html, body, #app {
   .panel-slide-leave-to .panel-sheet {
     transform: translateX(100%);
   }
+}
+
+/* ---- Ecran lat: pagina ia locul panoului din stânga, fără fundal întunecat ---- */
+@media (min-width: 768px) {
+  .panel-overlay.panel-overlay--shell {
+    top: var(--shell-bar-height);
+    right: auto;
+    width: var(--shell-panel-width);
+    background: transparent;
+    justify-content: flex-start;
+  }
+  .panel-overlay--shell .panel-sheet {
+    width: 100%;
+    border-right: 1px solid var(--border-primary);
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+.shell-page-enter-active { transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.32, 0.72, 0, 1); }
+.shell-page-leave-active { transition: opacity 0.15s ease, transform 0.15s ease-in; }
+.shell-page-enter-from,
+.shell-page-leave-to { opacity: 0; transform: translateX(-24px); }
+
+.shell-swap-enter-active { transition: opacity 0.16s ease, transform 0.18s ease-out; }
+.shell-swap-leave-active { transition: opacity 0.08s ease; }
+.shell-swap-enter-from { opacity: 0; transform: translateY(8px); }
+.shell-swap-leave-to { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-page-enter-from,
+  .shell-page-leave-to,
+  .shell-swap-enter-from { transform: none; }
 }
 
 /* ---- Legacy page transitions (used by full-page routes) ---- */

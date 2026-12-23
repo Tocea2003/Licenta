@@ -1,0 +1,100 @@
+/* Bara de sus de pe ecranele late (design Semnal). Prefixul `shell-` ține regulile aici. */
+
+.shell-popover {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.shell-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  transition: var(--transition-colors), transform 0.1s ease;
+}
+
+.shell-btn:hover { background: var(--bg-tertiary); }
+.shell-btn:active { transform: scale(0.96); }
+
+.shell-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+
+.shell-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 10;
+  width: 240px;
+  max-height: calc(100dvh - var(--shell-bar-height, 64px) - 24px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-xl);
+  transform-origin: top right;
+}
+
+.shell-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: var(--fw-semibold);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.shell-menu__item:hover,
+.shell-menu__item:focus-visible {
+  outline: none;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.shell-menu__item svg { flex-shrink: 0; }
+.shell-menu__item--danger,
+.shell-menu__item--danger:hover { color: var(--color-danger); }
+
+.shell-menu__divider {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--border-primary);
+}
+
+.shell-drop-enter-active { transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.shell-drop-leave-active { transition: opacity 0.1s ease, transform 0.1s ease; }
+.shell-drop-enter-from,
+.shell-drop-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-btn:active { transform: none; }
+  .shell-drop-enter-from,
+  .shell-drop-leave-to { transform: none; }
+}

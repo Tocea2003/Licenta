@@ -1,0 +1,78 @@
+/* Mișcare și feedback pentru conținutul panourilor și al paginilor.
+   Orice animație stă în `prefers-reduced-motion: no-preference`: resetul global scurtează
+   durata, dar nu și întârzierea sau repetarea. */
+
+/* Focus vizibil ca rezervă; `:where` are specificitate zero, deci regulile locale câștigă */
+:where(.tab-content, .pg-body, .station-page, .auth-card, .ux-overlay)
+  :where(a, button, summary, input):focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* Apăsare: `scale` nu strică `transform`-urile existente */
+:where(.tab-content, .pg-body, .station-page, .auth-card, .ux-overlay)
+  :where(button:not(:disabled), a.btn, summary):active {
+  scale: 0.97;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Intrare eșalonată: `--ux-i` e poziția în listă.
+     `backwards` nu lasă un `transform` în urmă (ar muta elementele `fixed` din interior). */
+  .ux-rise {
+    animation: ux-rise 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    animation-delay: calc(min(var(--ux-i, 0), 10) * 40ms);
+  }
+
+  /* Plecare și destinație își schimbă locul; două nume ca animația să repornească */
+  .ux-swap-a > :first-child { animation: ux-from-below-a 0.3s ease; }
+  .ux-swap-a > :last-child { animation: ux-from-above-a 0.3s ease; }
+  .ux-swap-b > :first-child { animation: ux-from-below-b 0.3s ease; }
+  .ux-swap-b > :last-child { animation: ux-from-above-b 0.3s ease; }
+
+  /* Cardul care se deschide */
+  .ux-expand-enter-active,
+  .ux-expand-leave-active {
+    transition: grid-template-rows 0.28s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.2s ease;
+  }
+
+  .ux-pulse {
+    animation: ux-pulse 1.6s ease-in-out infinite;
+  }
+
+  .ux-spin {
+    animation: ux-spin 0.9s linear infinite;
+  }
+}
+
+.ux-expand {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.ux-expand > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ux-expand-enter-from,
+.ux-expand-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+@keyframes ux-rise {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+@keyframes ux-from-below-a { from { transform: translateY(64px); opacity: 0.3; } }
+@keyframes ux-from-above-a { from { transform: translateY(-64px); opacity: 0.3; } }
+@keyframes ux-from-below-b { from { transform: translateY(64px); opacity: 0.3; } }
+@keyframes ux-from-above-b { from { transform: translateY(-64px); opacity: 0.3; } }
+
+@keyframes ux-pulse {
+  50% { opacity: 0.35; }
+}
+
+@keyframes ux-spin {
+  to { transform: rotate(360deg); }
+}

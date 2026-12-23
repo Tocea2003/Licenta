@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted, watch, nextTick } from 'vue'
+import { computed, ref, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Sidebar from '../components/Sidebar.vue'
 import MapView from '../components/MapView.vue'
 import BottomNav from '@/components/BottomNav.vue'
+import { PHONE_QUERY, useMediaQuery } from '@/composables/useMediaQuery'
 import apiService, { type Station } from '../services/apiService'
 import { expectList, withTimeout } from '@/components/sidebar/requests'
 import type { PlanResult } from '../components/Sidebar.vue'
@@ -18,6 +19,11 @@ const sidebarRef = ref<any>(null)
 
 const vueRoute = useRoute()
 const router = useRouter()
+
+// Pe ecrane late, paginile secundare (bilete, stație…) stau în coloana panoului, lângă hartă
+const isPhone = useMediaQuery(PHONE_QUERY)
+const pageInColumn = computed(() => !isPhone.value && vueRoute.path !== '/')
+const columnOpen = computed(() => sidebarVisible.value || pageInColumn.value)
 
 const openPlanner = () => {
   sidebarVisible.value = true
@@ -138,6 +144,9 @@ const closeSidebarOnMobile = () => {
 watch(sidebarVisible, (visible) => {
   // Butonul de pe hartă trebuie să știe și când panoul e deschis/închis de aici
   mapRef.value?.setSidebarOpen?.(visible)
+})
+
+watch(columnOpen, () => {
   // Single call after the sidebar CSS transition ends (~350ms)
   setTimeout(() => {
     if (mapRef.value && typeof mapRef.value.invalidateSize === 'function') {
@@ -146,13 +155,32 @@ watch(sidebarVisible, (visible) => {
   }, 350)
 })
 
+// Ce folosește bara de sus (App.vue)
+const activeTab = computed<string>(() => sidebarRef.value?.activeTab ?? 'plan')
+
+const showLine = (routeId: number) => {
+  sidebarVisible.value = true
+  nextTick(() => {
+    sidebarRef.value?.openRoute(routeId)
+  })
+}
+
+defineExpose({
+  activeTab,
+  stations: allStations,
+  stationsStatus,
+  retryStations: loadAllStations,
+  showAddress: handleLocationSelected,
+  showLine
+})
+
 onMounted(() => {
   loadAllStations()
 })
 </script>
 
 <template>
-  <div class="app-container">
+  <div class="app-container" :class="{ 'app-container--page': pageInColumn }">
     <!-- Overlay pentru închiderea sidebar-ului pe mobile -->
     <div
       v-if="sidebarVisible"
@@ -164,10 +192,10 @@ onMounted(() => {
     <Sidebar
       ref="sidebarRef"
       class="sidebar"
-      :class="{ 'sidebar-hidden': !sidebarVisible, 'sidebar-visible': sidebarVisible }"
+      :class="{ 'sidebar-hidden': !columnOpen, 'sidebar-visible': columnOpen }"
       :all-stations="allStations"
       :stations-status="stationsStatus"
-      :inert="!sidebarVisible"
+      :inert="!columnOpen || pageInColumn"
       @retry-stations="loadAllStations"
       @close="closeSidebarOnMobile"
       @route-selected="handleRouteSelected"
@@ -245,6 +273,67 @@ onMounted(() => {
 @media (min-width: 769px) {
   .app-container {
     padding-bottom: 0;
+  }
+}
+
+/* Ecran lat: sub bara de sus din App.vue, cu panoul de 420px */
+@media (min-width: 768px) {
+  /* înălțimea vine din `top`/`bottom` ale fundalului fix */
+  .app-container {
+    height: auto;
+  }
+
+  .app-container > .sidebar,
+  .app-container > .map-wrapper {
+    height: auto;
+  }
+
+  .app-container > .sidebar {
+    width: var(--shell-panel-width, 420px);
+  }
+
+  .app-container > .sidebar.sidebar-hidden {
+    width: 0;
+  }
+
+  /* `contain` face din hartă reperul elementelor `position: fixed` din MapView,
+     altfel butoanele ei ar ajunge peste bara de sus și peste panou */
+  .map-wrapper {
+    contain: layout;
+  }
+
+  .map-wrapper :deep(.map-container) {
+    height: 100%;
+  }
+
+  /* Căutarea, limba și tema sunt în bara de sus */
+  .map-wrapper :deep(.enhanced-search-container) {
+    display: none;
+  }
+
+  /* regulă separată: un browser fără `:has` o ignoră doar pe aceasta */
+  .map-wrapper :deep(.map-controls .control-group:has(.more-wrapper) > .control-btn--text),
+  .map-wrapper :deep(.map-controls .control-group:has(.more-wrapper) > .control-btn--text + .control-btn) {
+    display: none;
+  }
+
+  /* Panourile plutitoare de pe hartă se măsoară după hartă, nu după toată fereastra */
+  .map-wrapper :deep(.trip-history-panel),
+  .map-wrapper :deep(.alternatives-panel),
+  .map-wrapper :deep(.nearby-panel) {
+    max-height: calc(100% - 100px);
+    max-width: calc(100% - 88px);
+  }
+
+  /* Cu o pagină deschisă în coloană, butonul de ascundere a panoului n-are ce ascunde */
+  .app-container--page .map-wrapper :deep(.sidebar-toggle-btn) {
+    display: none;
+  }
+}
+
+@media (min-width: 768px) and (prefers-reduced-motion: reduce) {
+  .app-container > .sidebar {
+    transition: none;
   }
 }
 
