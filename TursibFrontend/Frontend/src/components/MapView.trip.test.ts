@@ -272,7 +272,7 @@ describe('MapView: căutarea unei destinații', () => {
 
     expect(offered().map(r => [r.routeType, r.routeNumber, r.totalDuration, r.routeCategory, r.routeRank])).toEqual([
       ['direct', '1', 9, 'fastest', 1],
-      ['transfer', '1 → 3', 11, undefined, 2],
+      ['transfer', '1 → 3', 11, '', 2],
       ['transfer', '2 → 1', 14, 'scenic', 3],
     ])
   })

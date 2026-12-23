@@ -132,108 +132,39 @@
       {{ notificationFeedback.message }}
     </div>
     
-    <!-- Panoul multimodal (mers pe jos + autobuz + mers pe jos) -->
-    <MultimodalDirections
-      v-if="showMultimodal && !showTransfer"
-      :visible="showMultimodal"
-      :start-location="multimodalData.startLocation"
-      :end-location="multimodalData.endLocation"
-      :boarding-station="multimodalData.boardingStation"
-      :alighting-station="multimodalData.alightingStation"
-      :bus-line="multimodalData.busLine"
-      :bus-color="multimodalData.busColor"
-      :bus-stations-list="multimodalData.busStationsList"
-      :first-walk-distance="multimodalData.firstWalkDistance"
-      :first-walk-time="multimodalData.firstWalkTime"
-      :second-walk-distance="multimodalData.secondWalkDistance"
-      :second-walk-time="multimodalData.secondWalkTime"
-      :bus-time="multimodalData.busTime"
-      :bus-stations-count="multimodalData.busStationsCount"
-      :bus-start-time="multimodalData.busStartTime"
-      :bus-end-time="multimodalData.busEndTime"
-      :departure-time="multimodalData.departureTime"
-      :arrival-time="multimodalData.arrivalTime"
-      @close="closeMultimodal"
-    />
-    
-    <!-- Panoul pentru trasee cu transfer -->
-    <TransferRoute
-      v-if="showTransfer"
-      :visible="showTransfer"
-      :start-name="transferData.startName"
-      :end-name="transferData.endName"
-      :boarding-station="transferData.boardingStation"
-      :transfer-station="transferData.transferStation"
-      :transfer-station-2="transferData.transferStation2"
-      :alighting-station="transferData.alightingStation"
-      :route1-number="transferData.route1Number"
-      :route1-color="transferData.route1Color"
-      :route1-stations-count="transferData.route1StationsCount"
-      :route2-number="transferData.route2Number"
-      :route2-color="transferData.route2Color"
-      :route2-stations-count="transferData.route2StationsCount"
-      :route3-number="transferData.route3Number"
-      :route3-color="transferData.route3Color"
-      :route3-stations-count="transferData.route3StationsCount"
-      :first-walk-distance="transferData.firstWalkDistance"
-      :first-walk-time="transferData.firstWalkTime"
-      :bus-time1="transferData.busTime1"
-      :bus-time2="transferData.busTime2"
-      :bus-time3="transferData.busTime3"
-      :second-walk-distance="transferData.secondWalkDistance"
-      :second-walk-time="transferData.secondWalkTime"
-      :bus1-start-time="transferData.bus1StartTime"
-      :bus1-end-time="transferData.bus1EndTime"
-      :bus2-start-time="transferData.bus2StartTime"
-      :bus2-end-time="transferData.bus2EndTime"
-      :bus3-start-time="transferData.bus3StartTime"
-      :bus3-end-time="transferData.bus3EndTime"
-      :departure-time="transferData.departureTime"
-      :arrival-time="transferData.arrivalTime"
-      @close="closeTransfer"
-    />
-    
-    <!-- Panoul pentru istoric călătorii -->
-    <TripHistory
-      :visible="showTripHistory"
-      @close="showTripHistory = false"
+    <TripPanels
+      :show-directions="showDirections"
+      :show-multimodal="showMultimodal"
+      :show-transfer="showTransfer"
+      :show-history="showTripHistory"
+      :show-alternatives="showAlternatives"
+      :multimodal="multimodalData"
+      :transfer="transferData"
+      :alternatives="alternativeRoutes"
+      :walking-start="walkingStart"
+      :walking-end="walkingEnd"
+      @close-multimodal="closeMultimodal"
+      @close-transfer="closeTransfer"
+      @close-directions="closeDirections"
+      @close-history="showTripHistory = false"
+      @close-alternatives="showAlternatives = false"
       @select-trip="handleTripSelected"
-    />
-    
-    <!-- Panoul de direcții de mers pe jos (pentru căutări simple) -->
-    <WalkingDirections
-      v-if="!showMultimodal && !showTransfer"
-      :visible="showDirections"
-      :start-lat="walkingStart?.lat"
-      :start-lon="walkingStart?.lon"
-      :end-lat="walkingEnd?.lat"
-      :end-lon="walkingEnd?.lon"
-      :start-name="walkingStart?.name"
-      :end-name="walkingEnd?.name"
-      @close="closeDirections"
-      @route-calculated="handleWalkingRouteCalculated"
-      @snapped-coordinates="handleSnappedCoordinates"
-    />
-    
-    <!-- Panel pentru stații apropiate (înlocuiește markerele Leaflet) -->
-    <NearbyStationsPanel
-      :visible="showNearbyStations"
-      :stations="nearbyStations"
-      :active-notification-station-id="getNotificationSettings().enabled ? getNotificationSettings().stationId : null"
-      :active-notification-route-id="getNotificationSettings().enabled ? getNotificationSettings().routeId : null"
-      :get-station-e-t-as="getStationETAs"
-      :live-available="hasLivePositions"
-      @close="showNearbyStations = false"
-      @toggleNotification="handleNotificationToggle"
-    />
-    
-    <!-- Alternative Routes Panel -->
-    <AlternativeRoutesPanel
-      v-if="showAlternatives"
-      :routes="alternativeRoutes"
-      @close="showAlternatives = false"
       @select-route="handleAlternativeRouteSelected"
-    />
+      @walking-route="setDirectionsPath"
+      @snapped-coordinates="setSnapped"
+    >
+      <!-- Panel pentru stații apropiate (înlocuiește markerele Leaflet) -->
+      <NearbyStationsPanel
+        :visible="showNearbyStations"
+        :stations="nearbyStations"
+        :active-notification-station-id="getNotificationSettings().enabled ? getNotificationSettings().stationId : null"
+        :active-notification-route-id="getNotificationSettings().enabled ? getNotificationSettings().routeId : null"
+        :get-station-e-t-as="getStationETAs"
+        :live-available="hasLivePositions"
+        @close="showNearbyStations = false"
+        @toggleNotification="handleNotificationToggle"
+      />
+    </TripPanels>
 
     <l-map
 
@@ -261,344 +192,44 @@
         class-name="map-tiles"
       />
 
-      <!-- Marker pentru locația utilizatorului -->
-      <l-marker
-        v-if="userLocation"
-        :lat-lng="[userLocation.lat, userLocation.lon]"
-      >
-        <l-icon :icon-size="[18, 18]" :icon-anchor="[9, 9]" class-name="map-divicon">
-          <div class="user-dot"></div>
-        </l-icon>
-        <l-popup>
-          <strong>{{ t('youAreHere') }}</strong>
-        </l-popup>
-      </l-marker>
-      
-      <!-- Marker pentru adresa selectată -->
-      <l-marker
-        v-if="selectedAddress"
-        :lat-lng="[selectedAddress.lat, selectedAddress.lon]"
-      >
-        <l-icon :icon-size="[26, 34]" :icon-anchor="[13, 34]" class-name="map-divicon">
-          <div class="drop-pin"><MapPin :size="14" aria-hidden="true" /></div>
-        </l-icon>
-        <l-popup>
-          <strong>{{ selectedAddress.name }}</strong>
-        </l-popup>
-      </l-marker>
-      
-      <!-- Pin plasat de utilizator pe hartă -->
-      <l-marker
-        v-if="pinnedLocation"
-        :lat-lng="[pinnedLocation.lat, pinnedLocation.lon]"
-      >
-        <l-icon :icon-size="[26, 34]" :icon-anchor="[13, 34]" :popup-anchor="[0, -32]" class-name="map-divicon">
-          <div class="drop-pin drop-pin--accent"><MapPin :size="14" aria-hidden="true" /></div>
-        </l-icon>
-        <l-popup :options="{ minWidth: 200, maxWidth: 280 }">
-          <div class="pin-popup">
-            <div class="pin-popup-address">
-              <strong>{{ pinnedLocation.name }}</strong>
-            </div>
-            <div class="pin-popup-actions">
-              <button type="button" class="pin-action-btn pin-action-btn--primary" @click="pinNavigateHere">
-                <Navigation :size="16" aria-hidden="true" />{{ t('navigateHere') }}
-              </button>
-              <button type="button" class="pin-action-btn" @click="pinSearchFrom">
-                <MapPin :size="16" aria-hidden="true" />{{ t('departFromHere') }}
-              </button>
-              <button type="button" class="pin-action-btn" @click="pinAddFavorite">
-                <Star :size="16" aria-hidden="true" />{{ t('addToFavoritesAction') }}
-              </button>
-              <button type="button" class="pin-action-btn pin-action-btn--close" @click="pinClose">
-                <X :size="16" aria-hidden="true" />{{ t('closePin') }}
-              </button>
-            </div>
-          </div>
-        </l-popup>
-      </l-marker>
-
-      <!-- Markere pentru coordonatele snapped (puncte exacte pe stradă) -->
-      <l-marker
-        v-if="snappedStart && showDirections"
-        :lat-lng="[snappedStart.lat, snappedStart.lon]"
-      >
-        <l-icon
-          :icon-size="[20, 20]"
-          :icon-anchor="[10, 10]"
-        >
-          <div class="snapped-marker start"></div>
-        </l-icon>
-        <l-popup>
-          <strong>{{ t('routeStart') }}</strong><br>
-          <small>{{ t('streetPoint') }}</small>
-        </l-popup>
-      </l-marker>
-      
-      <l-marker
-        v-if="snappedEnd && showDirections"
-        :lat-lng="[snappedEnd.lat, snappedEnd.lon]"
-      >
-        <l-icon
-          :icon-size="[20, 20]"
-          :icon-anchor="[10, 10]"
-        >
-          <div class="snapped-marker end"></div>
-        </l-icon>
-        <l-popup>
-          <strong>{{ t('routeEnd') }}</strong><br>
-          <small>{{ t('streetPoint') }}</small>
-        </l-popup>
-      </l-marker>
+      <MapPins
+        :user-location="userLocation"
+        :selected-address="selectedAddress"
+        :pinned-location="pinnedLocation"
+        @navigate-here="pinNavigateHere"
+        @depart-from-here="pinSearchFrom"
+        @add-favorite="pinAddFavorite"
+        @close-pin="pinClose"
+      />
 
       <!-- Stațiile traseului ales, cu sosirile live în popup -->
-      <template v-if="stations && stations.length > 0">
-        <l-marker
-          v-for="(station, index) in stations"
-          :key="`route-${station.id}`"
-          :lat-lng="[station.latitude, station.longitude]"
-          :options="{ title: station.name }"
-          @popupopen="openStopId = station.id"
-          @popupclose="openStopId = null"
-        >
-          <l-icon
-            :icon-size="index === 0 || index === stations.length - 1 ? [24, 24] : [18, 18]"
-            :icon-anchor="index === 0 || index === stations.length - 1 ? [12, 12] : [9, 9]"
-            class-name="map-divicon"
-          >
-            <div
-              class="route-stop"
-              :class="{ 'route-stop--terminus': index === 0 || index === stations.length - 1 }"
-              :style="{ '--line': effectiveRouteColor }"
-            ></div>
-          </l-icon>
-          <l-popup :options="popupOptions">
-            <StopPopup
-              :name="station.name"
-              :arrivals="openStopId === station.id ? openStopArrivals : []"
-              :live="hasLivePositions"
-            />
-          </l-popup>
-        </l-marker>
-      </template>
+      <RouteStops
+        :stations="stations"
+        :color="effectiveRouteColor"
+        :live="hasLivePositions"
+        :get-arrivals="getStationETAs"
+      />
 
       <!-- Linia traseului ales și numele stațiilor sunt desenate imperativ (useRouteLayer) -->
 
-      <!-- Indicații doar pe jos (WalkingDirections): linie punctată -->
-      <l-polyline
-        v-if="walkingPath.length > 0 && showDirections && !showMultimodal && !showTransfer"
-        :lat-lngs="walkingPath"
-        :color="walkLineColor"
-        :weight="5"
-        :opacity="0.9"
-        :dash-array="'1, 10'"
-        line-cap="round"
+      <TripLayers
+        :stations="allStations"
+        :show-directions="showDirections"
+        :show-multimodal="showMultimodal"
+        :show-transfer="showTransfer"
+        :multimodal="multimodalData"
+        :transfer="transferData"
+        :primary-path="primaryPath"
+        :second-bus-path="secondBusPath"
+        :third-bus-path="thirdBusPath"
+        :walk-to-start-path="walkToStartPath"
+        :walk-from-end-path="walkFromEndPath"
+        :origin="origin"
+        :destination="destination"
+        :snapped-start="snappedStart"
+        :snapped-end="snappedEnd"
+        :is-dark="isDarkMode"
       />
-
-      <!-- Mers pe jos: origine → stație urcare (roșu) -->
-      <l-polyline
-        v-if="actualWalkingPath.length > 0 && (showMultimodal || showTransfer)"
-        :lat-lngs="actualWalkingPath"
-        :color="walkLineColor"
-        :weight="4"
-        :opacity="0.9"
-        :dash-array="'1, 9'"
-        line-cap="round"
-      />
-
-      <!-- Segment autobuz 1 (albastru) -->
-      <l-polyline
-        v-if="walkingPath.length > 0 && (showMultimodal || showTransfer)"
-        :lat-lngs="walkingPath"
-        color="#ffffff"
-        :weight="10"
-        :opacity="0.95"
-        pane="casingPane"
-      />
-      <l-polyline
-        v-if="walkingPath.length > 0 && (showMultimodal || showTransfer)"
-        :lat-lngs="walkingPath"
-        :color="segment1Color"
-        :weight="6"
-        :opacity="1"
-      />
-
-      <!-- Segment autobuz 2 (verde) -->
-      <l-polyline
-        v-if="secondWalkingPath.length > 0 && showTransfer"
-        :lat-lngs="secondWalkingPath"
-        color="#ffffff"
-        :weight="10"
-        :opacity="0.95"
-        pane="casingPane"
-      />
-      <l-polyline
-        v-if="secondWalkingPath.length > 0 && showTransfer"
-        :lat-lngs="secondWalkingPath"
-        :color="transferData.route2Color"
-        :weight="6"
-        :opacity="1"
-      />
-
-      <!-- Segment autobuz 3 (roșu) -->
-      <l-polyline
-        v-if="thirdBusPath.length > 0 && showTransfer"
-        :lat-lngs="thirdBusPath"
-        color="#ffffff"
-        :weight="10"
-        :opacity="0.95"
-        pane="casingPane"
-      />
-      <l-polyline
-        v-if="thirdBusPath.length > 0 && showTransfer"
-        :lat-lngs="thirdBusPath"
-        :color="transferData.route3Color"
-        :weight="6"
-        :opacity="1"
-      />
-
-      <!-- Mers pe jos: stație coborâre → destinație (roșu) -->
-      <l-polyline
-        v-if="actualSecondWalkingPath.length > 0 && (showMultimodal || showTransfer)"
-        :lat-lngs="actualSecondWalkingPath"
-        :color="walkLineColor"
-        :weight="4"
-        :opacity="0.9"
-        :dash-array="'1, 9'"
-        line-cap="round"
-      />
-
-      <!-- Marker origine plan -->
-      <l-marker
-        v-if="(showMultimodal || showTransfer) && savedUserLocation"
-        :lat-lng="[savedUserLocation.lat, savedUserLocation.lon]"
-      >
-        <l-icon :icon-size="[28, 28]" :icon-anchor="[14, 14]">
-          <div class="trip-pin origin-pin">
-            <div class="pin-bubble">
-              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12">
-                <circle cx="12" cy="5" r="2.5"/>
-                <path d="M9 22V12l-2-4h10l-2 4v10"/>
-                <path d="M9 16h6"/>
-              </svg>
-            </div>
-          </div>
-        </l-icon>
-        <l-popup><strong>{{ multimodalData.startLocation || transferData.startName || t('departureLabel') }}</strong></l-popup>
-      </l-marker>
-
-      <!-- Marker stație îmbarcare (albastru) -->
-      <l-marker
-        v-if="(showMultimodal || showTransfer) && (showTransfer ? transferData.boardingStation : multimodalData.boardingStation)"
-        :lat-lng="showTransfer
-          ? [transferData.boardingStation!.latitude, transferData.boardingStation!.longitude]
-          : [props.allStations.find(s => s.name === multimodalData.boardingStation)?.latitude ?? 0,
-             props.allStations.find(s => s.name === multimodalData.boardingStation)?.longitude ?? 0]"
-      >
-        <l-icon :icon-size="[26, 35]" :icon-anchor="[13, 35]">
-          <div class="trip-pin boarding-pin">
-            <div class="pin-bubble">
-              <svg viewBox="0 0 24 24" fill="white" width="12" height="12">
-                <rect x="3" y="7" width="18" height="10" rx="2"/>
-                <path d="M3 11h18" stroke="#3b82f6" stroke-width="1.2" fill="none"/>
-                <circle cx="7.5" cy="19" r="1.5" fill="white"/>
-                <circle cx="16.5" cy="19" r="1.5" fill="white"/>
-                <rect x="7" y="17" width="10" height="4" fill="white" rx="1"/>
-                <rect x="7" y="4" width="2" height="3" rx="1" fill="white"/>
-                <rect x="15" y="4" width="2" height="3" rx="1" fill="white"/>
-              </svg>
-            </div>
-            <div class="pin-tail boarding-tail"></div>
-          </div>
-        </l-icon>
-        <l-popup>
-          <strong style="color:#3b82f6">{{ t('boarding') }}</strong><br>
-          {{ showTransfer ? transferData.boardingStation?.name : multimodalData.boardingStation }}
-        </l-popup>
-      </l-marker>
-
-      <!-- Marker stație transfer (distinct, portocaliu) -->
-      <l-marker
-        v-if="showTransfer && transferData.transferStation"
-        :lat-lng="[transferData.transferStation.latitude, transferData.transferStation.longitude]"
-      >
-        <l-icon :icon-size="[36, 36]" :icon-anchor="[18, 18]">
-          <div class="trip-pin transfer-pin">
-            <div class="pin-bubble">
-              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                <path d="M7 16V4l-4 4M17 8v12l4-4"/>
-              </svg>
-            </div>
-          </div>
-        </l-icon>
-        <l-popup>
-          <strong style="color:#f97316">{{ t('transferLabel') }}</strong><br>
-          {{ transferData.transferStation.name }}
-        </l-popup>
-      </l-marker>
-
-      <!-- Marker stație al doilea transfer (aceeași iconiță) -->
-      <l-marker
-        v-if="showTransfer && transferData.transferStation2"
-        :lat-lng="[transferData.transferStation2.latitude, transferData.transferStation2.longitude]"
-      >
-        <l-icon :icon-size="[36, 36]" :icon-anchor="[18, 18]">
-          <div class="trip-pin transfer-pin secondary-transfer-pin">
-            <div class="pin-bubble">
-              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                <path d="M7 16V4l-4 4M17 8v12l4-4"/>
-              </svg>
-            </div>
-          </div>
-        </l-icon>
-        <l-popup>
-          <strong style="color:#f97316">{{ t('transferLabel2') }}</strong><br>
-          {{ transferData.transferStation2.name }}
-        </l-popup>
-      </l-marker>
-
-      <!-- Marker stație coborâre (verde) -->
-      <l-marker
-        v-if="(showMultimodal || showTransfer) && (showTransfer ? transferData.alightingStation : multimodalData.alightingStation)"
-        :lat-lng="showTransfer
-          ? [transferData.alightingStation!.latitude, transferData.alightingStation!.longitude]
-          : [props.allStations.find(s => s.name === multimodalData.alightingStation)?.latitude ?? 0,
-             props.allStations.find(s => s.name === multimodalData.alightingStation)?.longitude ?? 0]"
-      >
-        <l-icon :icon-size="[26, 35]" :icon-anchor="[13, 35]">
-          <div class="trip-pin alighting-pin">
-            <div class="pin-bubble">
-              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="12" height="12">
-                <polyline points="20 6 9 17 4 12"/>
-              </svg>
-            </div>
-            <div class="pin-tail alighting-tail"></div>
-          </div>
-        </l-icon>
-        <l-popup>
-          <strong style="color:#10b981">{{ t('alighting') }}</strong><br>
-          {{ showTransfer ? transferData.alightingStation?.name : multimodalData.alightingStation }}
-        </l-popup>
-      </l-marker>
-
-      <!-- Marker destinație plan -->
-      <l-marker
-        v-if="(showMultimodal || showTransfer) && savedDestination"
-        :lat-lng="[savedDestination.lat, savedDestination.lon]"
-      >
-        <l-icon :icon-size="[30, 41]" :icon-anchor="[15, 41]">
-          <div class="trip-pin dest-pin">
-            <div class="pin-bubble">
-              <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13">
-                <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/>
-                <line x1="4" y1="22" x2="4" y2="15"/>
-              </svg>
-            </div>
-            <div class="pin-tail dest-tail"></div>
-          </div>
-        </l-icon>
-        <l-popup><strong>{{ savedDestination.name }}</strong></l-popup>
-      </l-marker>
 
       <!-- Autobuzele LIVE sunt gestionate imperativ (watch pe liveBuses) pentru animație smooth -->
 
@@ -615,14 +246,17 @@
 import { ref, shallowRef, reactive, computed, onMounted, onActivated, onUnmounted, watch, nextTick, toRef } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 
-import { LMap, LTileLayer, LMarker, LPopup, LPolyline, LIcon } from '@vue-leaflet/vue-leaflet'
+import { LMap, LTileLayer } from '@vue-leaflet/vue-leaflet'
 
 import L from 'leaflet'
-import { MapPin, Navigation, PanelLeftClose, PanelLeftOpen, Star, X } from 'lucide-vue-next'
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 
 import MapControls, { type MapMenuAction } from './map/MapControls.vue'
 import MapStatusDock from './map/MapStatusDock.vue'
-import StopPopup from './map/StopPopup.vue'
+import MapPins from './map/MapPins.vue'
+import RouteStops from './map/RouteStops.vue'
+import TripLayers from './map/TripLayers.vue'
+import TripPanels from './map/TripPanels.vue'
 import AccountButton from './map/AccountButton.vue'
 import LineFilterChips from './map/LineFilterChips.vue'
 import NearbySheet from './map/NearbySheet.vue'
@@ -639,18 +273,12 @@ import { filterBuses, type LineFilter } from '@/utils/busFilter'
 import { OUT_OF_NETWORK_M } from '@/utils/nearby'
 import { SHEET_COLLAPSED_PX, SHEET_HALF_PX, type SheetSnap } from '@/utils/sheetSnap'
 import EnhancedSearch from './EnhancedSearch.vue'
-import WalkingDirections from './WalkingDirections.vue'
-import MultimodalDirections from './MultimodalDirections.vue'
-import TransferRoute from './TransferRoute.vue'
 import NearbyStationsPanel from './NearbyStationsPanel.vue'
-import AlternativeRoutesPanel from './AlternativeRoutesPanel.vue'
-import TripHistory from './TripHistory.vue'
 import apiService, { type Station } from '@/services/apiService'
 import type { PlanResult } from './Sidebar.vue'
 import { useNotifications, checkBusNotifications } from '@/composables/useNotifications'
 import { authService } from '@/services/adminService'
 import { useDarkMode } from '@/composables/useDarkMode'
-import { tripHistoryService, type TripHistoryItem } from '@/services/tripHistoryService'
 import { useLanguage } from '@/composables/useLanguage'
 import { reverseGeocode } from '@/services/geocodingService'
 import { useFavorites } from '@/composables/useFavorites'
@@ -661,8 +289,9 @@ import { busCountKey, DELAYED_AFTER_SECONDS, deriveLiveStatus, formatAge } from 
 import { useApiHealth } from '@/composables/useApiHealth'
 import { useLiveBusesStore } from '@/stores/liveBuses'
 import { throttle } from '@/utils/throttle'
-import { haversineKm, findNearestStation } from '@/utils/geo'
-import { buildBusSegmentPath, buildWalkingPath } from '@/services/tripGeometry'
+import { haversineKm, type LatLngTuple } from '@/utils/geo'
+import { useTripView } from '@/composables/useTripView'
+import { useTripSearch } from '@/composables/useTripSearch'
 import '@/assets/map-leaflet.css'
 
 const router = useRouter()
@@ -858,37 +487,10 @@ const selectedAddress = ref<{lat: number, lon: number, name: string} | null>(nul
 const pinnedLocation = ref<{lat: number, lon: number, name: string} | null>(null)
 const { addFavorite } = useFavorites()
 
-// State pentru direcții de mers pe jos (primul traseu: de la user la stația de urcare)
-const showDirections = ref(false)
-const walkingStart = ref<{lat: number, lon: number, name: string} | null>(null)
-const walkingEnd = ref<{lat: number, lon: number, name: string} | null>(null)
-const walkingPath = ref<[number, number][]>([])
-const snappedStart = ref<{lat: number, lon: number} | null>(null)
-const snappedEnd = ref<{lat: number, lon: number} | null>(null)
-
-// Segmentele autobuzului 2 și 3 (primul folosește walkingPath)
-const secondWalkingPath = ref<[number, number][]>([])
-const thirdBusPath = ref<[number, number][]>([])
-
-// State pentru trasee reale de mers pe jos (roșu)
-const actualWalkingPath = ref<[number, number][]>([]) // De la user la prima stație
-const actualSecondWalkingPath = ref<[number, number][]>([]) // De la ultima stație la destinație
-
-// Salvăm locația utilizatorului și destinația pentru calculul traseelor
-const savedUserLocation = ref<{ lat: number; lon: number } | null>(null)
-const savedDestination = ref<{ lat: number; lon: number; name: string } | null>(null)
-
 // State pentru afișarea panelului cu stații apropiate
 const showNearbyStations = ref(false)
 const notificationFeedback = ref<{ message: string; type: 'success' | 'error' | 'info' } | null>(null)
 let notificationFeedbackTimeout: number | null = null
-
-// State pentru rute alternative
-const alternativeRoutes = ref<any[]>([])
-const showAlternatives = ref(false)
-
-// State pentru istoric călătorii
-const showTripHistory = ref(false)
 
 const showAllBuses = ref(false)
 
@@ -914,63 +516,6 @@ const closeRouteView = () => {
 const showSidebar = ref(window.innerWidth >= 768)
 const tripMode = ref(false)
 
-
-// State pentru panoul multimodal
-const showMultimodal = ref(false)
-const multimodalData = ref({
-  startLocation: '',
-  endLocation: '',
-  boardingStation: '',
-  alightingStation: '',
-  busLine: '',
-  busColor: '#3b82f6',
-  busStationsList: [] as string[],
-  firstWalkDistance: 0,
-  firstWalkTime: 0,
-  secondWalkDistance: 0,
-  secondWalkTime: 0,
-  busTime: 0,
-  busStationsCount: 0,
-  busStartTime: '',
-  busEndTime: '',
-  departureTime: '',
-  arrivalTime: ''
-})
-
-// State pentru panoul de traseu cu transfer
-const showTransfer = ref(false)
-const transferData = ref({
-  startName: '',
-  endName: '',
-  boardingStation: null as Station | null,
-  transferStation: null as Station | null,
-  transferStation2: null as Station | null,
-  alightingStation: null as Station | null,
-  route1Number: '',
-  route1Color: '#3b82f6',
-  route1StationsCount: 0,
-  route2Number: '',
-  route2Color: '#3b82f6',
-  route2StationsCount: 0,
-  route3Number: '',
-  route3Color: '#dc2626',
-  route3StationsCount: 0,
-  firstWalkDistance: 0,
-  firstWalkTime: 0,
-  busTime1: 0,
-  busTime2: 0,
-  busTime3: 0,
-  secondWalkDistance: 0,
-  secondWalkTime: 0,
-  bus1StartTime: '',
-  bus1EndTime: '',
-  bus2StartTime: '',
-  bus2EndTime: '',
-  bus3StartTime: '',
-  bus3EndTime: '',
-  departureTime: '',
-  arrivalTime: ''
-})
 
 // Cache pentru stații apropiate
 let nearbyStationsCache: any[] = []
@@ -1038,11 +583,49 @@ const selection = useBusSelection({
 })
 
 /** Încadrează o călătorie în porțiunea de hartă neacoperită de panoul cu pașii ei. */
-const fitTrip = (bounds: L.LatLngBounds) => {
+const fitTrip = (points: LatLngTuple[]) => {
   const target = leaflet.value
   if (!target) return
   const size = target.getSize()
-  target.fitBounds(bounds, tripFitPadding(size.x, size.y, isPhone.value))
+  target.fitBounds(L.latLngBounds(points), tripFitPadding(size.x, size.y, isPhone.value))
+}
+
+// Călătoria desenată (indicații, plan, variante) și căutarea de pe hartă
+const tripView = useTripView({
+  stations: () => props.allStations,
+  fit: fitTrip,
+  onDirectionsOpened: () => selection.stopFollowing(),
+  onDirectionsClosed: () => { selectedAddress.value = null },
+  onTripClosed: () => {
+    routePath.value = []
+    selectedAddress.value = null
+    emit('routeSelected', 0, [])
+  },
+  t
+})
+const {
+  showDirections, showMultimodal, showTransfer, multimodalData, transferData,
+  walkingStart, walkingEnd, snappedStart, snappedEnd,
+  primaryPath, secondBusPath, thirdBusPath, walkToStartPath, walkFromEndPath,
+  origin, destination,
+  openDirections: handleWalkingDirectionsRequested, setDirectionsPath, setSnapped,
+  closeDirections, closeMultimodal, closeTransfer
+} = tripView
+
+const tripSearch = useTripSearch({ view: tripView, stations: () => props.allStations, t })
+const {
+  alternatives: alternativeRoutes,
+  showAlternatives,
+  showHistory: showTripHistory,
+  searchFromHistory: handleTripSelected,
+  select: handleAlternativeRouteSelected
+} = tripSearch
+
+const handleMultimodalRouteRequested = async (
+  from: { lat: number; lon: number },
+  to: { lat: number; lon: number; name: string }
+) => {
+  await tripSearch.search(from, to)
 }
 
 /** Cât acoperă cardul (sus) și panoul cu bara de jos pe telefon. */
@@ -1248,15 +831,6 @@ watch([showMultimodal, showTransfer, showAlternatives], ([multi, transfer, alter
     renderBusMarkers(liveBuses.value)
   }
 })
-
-// Popup-urile nu trebuie să intre sub bara de căutare sau sub coloana de butoane
-const popupOptions: L.PopupOptions = {
-  minWidth: 220,
-  maxWidth: 280,
-  // pe telefon sus sunt și chip-urile de filtrare
-  autoPanPaddingTopLeft: [16, window.innerWidth < 768 ? 130 : 84],
-  autoPanPaddingBottomRight: [72, 96]
-}
 
 const routeStops = reactive(new Map<number, Station[]>())
 
@@ -1611,12 +1185,6 @@ const attribution = '&copy; <a href="https://www.openstreetmap.org/copyright">Op
 // ca să nu concureze cu liniile și autobuzele. Pe dark, filtrul le inversează.
 const tileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
 
-// Mersul pe jos e desenat punctat în culoarea textului; autobuzele în culoarea liniei
-const walkLineColor = computed(() => isDarkMode.value ? '#f1efea' : '#16181d')
-const segment1Color = computed(() => showTransfer.value ? transferData.value.route1Color : multimodalData.value.busColor)
-
-
-
 // ---- Harta vizibilă pe telefon e între filtre și panoul de jos ----
 function updateViewCenter() {
   const leaflet = map.value?.leafletObject
@@ -1759,812 +1327,9 @@ const showAddressLocation = (location: { lat: number; lon: number; name: string 
   centerMap(location.lat, location.lon, 17)
 }
 
-// Handler pentru cerere direcții de mers pe jos
-const handleWalkingDirectionsRequested = (
-  start: { lat: number; lon: number; name: string },
-  end: Station
-) => {
-  walkingStart.value = start
-  walkingEnd.value = {
-    lat: end.latitude,
-    lon: end.longitude,
-    name: end.name
-  }
-  showDirections.value = true
-  selection.stopFollowing()
-  
-  // Centrează harta să includă ambele puncte
-  const bounds = L.latLngBounds(
-    [start.lat, start.lon],
-    [end.latitude, end.longitude]
-  )
-  
-  if (map.value?.leafletObject) {
-    fitTrip(bounds)
-  }
-}
-
-// Handler când traseul de mers pe jos este calculat
-const handleWalkingRouteCalculated = (geometry: [number, number][]) => {
-  walkingPath.value = geometry
-}
-
-// Handler pentru coordonatele snapped
-const handleSnappedCoordinates = (
-  start: {lat: number, lon: number},
-  end: {lat: number, lon: number}
-) => {
-  snappedStart.value = start
-  snappedEnd.value = end
-}
-
-// Fetch alternative routes - CALCULARE LOCALĂ (nu depinde de backend)
-const fetchAlternativeRoutes = async (startStationId: number, endStationId: number) => {
-  try {
-    // 1) Încearcă mai întâi algoritmul backend (Dijkstra)
-    try {
-      const backendAlternatives = await apiService.calculateRouteAlternatives(startStationId, endStationId)
-      if (Array.isArray(backendAlternatives) && backendAlternatives.length > 0) {
-        return backendAlternatives
-          .sort((a, b) => (a.totalDuration ?? 0) - (b.totalDuration ?? 0))
-          .slice(0, 3)
-          .map((route, idx) => ({
-            ...route,
-            routeRank: route.routeRank ?? idx + 1,
-            routeCategory: route.routeCategory || (
-              idx === 0
-                ? t('fastest')
-                : route.routeType === 'direct'
-                  ? t('noTransfer')
-                  : ''
-            )
-          }))
-      }
-    } catch {
-      // Fallback local dacă endpoint-ul nu este disponibil.
-    }
-
-    // 2) Fallback local (estimare simplificată)
-    
-    const routes = await apiService.getRoutes()
-    const alternatives: any[] = []
-    
-    // Cache pentru stațiile fiecărei rute
-    const routeStationsCache: Map<number, any[]> = new Map()
-    
-    // Preîncarcă toate stațiile pentru fiecare rută
-    for (const route of routes) {
-      const stations = await apiService.getRouteStations(route.id)
-      routeStationsCache.set(route.id, stations)
-    }
-    
-    // 1. Găsește toate rutele DIRECTE
-    for (const route of routes) {
-      const stations = routeStationsCache.get(route.id) || []
-      const startIndex = stations.findIndex((s: any) => s.id === startStationId)
-      const endIndex = stations.findIndex((s: any) => s.id === endStationId)
-      
-      if (startIndex !== -1 && endIndex !== -1 && startIndex !== endIndex) {
-        const stationCount = Math.abs(endIndex - startIndex)
-        const estimatedTime = stationCount * 3 // 3 min per station
-        
-        alternatives.push({
-          routeId: route.id,
-          routeNumber: route.routeNumber,
-          routeType: 'direct',
-          totalDuration: estimatedTime,
-          segments: [{
-            type: 'bus',
-            routeNumber: route.routeNumber,
-            color: route.color,
-            startStation: stations[startIndex],
-            endStation: stations[endIndex],
-            stationCount: stationCount,
-            duration: estimatedTime
-          }]
-        })
-      }
-    }
-    
-    // 2. Găsește rute cu TRANSFER (doar primele 2 pentru performanță)
-    const routesWithStart = routes.filter(r => {
-      const stations = routeStationsCache.get(r.id) || []
-      return stations.some((s: any) => s.id === startStationId)
-    })
-    
-    const routesWithEnd = routes.filter(r => {
-      const stations = routeStationsCache.get(r.id) || []
-      return stations.some((s: any) => s.id === endStationId)
-    })
-    
-    let transferCount = 0
-    for (const route1 of routesWithStart) {
-      if (transferCount >= 2) break
-      
-      const stations1 = routeStationsCache.get(route1.id) || []
-      
-      for (const route2 of routesWithEnd) {
-        if (route1.id === route2.id || transferCount >= 2) continue
-        
-        const stations2 = routeStationsCache.get(route2.id) || []
-        const commonStations = stations1.filter((s1: any) => 
-          stations2.some((s2: any) => s2.id === s1.id)
-        )
-        
-        if (commonStations.length > 0) {
-          const transferStation = commonStations[0]
-          const startIdx1 = stations1.findIndex((s: any) => s.id === startStationId)
-          const transferIdx1 = stations1.findIndex((s: any) => s.id === transferStation.id)
-          const transferIdx2 = stations2.findIndex((s: any) => s.id === transferStation.id)
-          const endIdx2 = stations2.findIndex((s: any) => s.id === endStationId)
-          
-          const count1 = Math.abs(transferIdx1 - startIdx1)
-          const count2 = Math.abs(endIdx2 - transferIdx2)
-          const time1 = count1 * 3
-          const time2 = count2 * 3
-          const totalTime = time1 + time2 + 5 // +5 min transfer
-          
-          alternatives.push({
-            routeId: `${route1.id}-${route2.id}`,
-            routeNumber: `${route1.routeNumber} → ${route2.routeNumber}`,
-            routeType: 'transfer',
-            totalDuration: totalTime,
-            segments: [
-              {
-                type: 'bus',
-                routeNumber: route1.routeNumber,
-                color: route1.color,
-                startStation: stations1[startIdx1],
-                endStation: transferStation,
-                stationCount: count1,
-                duration: time1
-              },
-              {
-                type: 'transfer',
-                station: transferStation,
-                duration: 5
-              },
-              {
-                type: 'bus',
-                routeNumber: route2.routeNumber,
-                color: route2.color,
-                startStation: transferStation,
-                endStation: stations2[endIdx2],
-                stationCount: count2,
-                duration: time2
-              }
-            ]
-          })
-          
-          transferCount++
-        }
-      }
-    }
-    
-    // 3. Sortează după durată și atribuie categorii
-    alternatives.sort((a, b) => a.totalDuration - b.totalDuration)
-    
-    if (alternatives.length > 0) {
-      alternatives[0].routeCategory = 'fastest'
-      if (alternatives.length > 1) {
-        alternatives[alternatives.length - 1].routeCategory = 'scenic'
-      }
-    }
-    
-    // Atribuie rank final
-    alternatives.forEach((alt, idx) => {
-      alt.routeRank = idx + 1
-    })
-    
-    return alternatives.slice(0, 3) // Max 3 rute
-  } catch {
-    return []
-  }
-}
-
-// Handler pentru selectarea unei rute alternative
-const handleAlternativeRouteSelected = async (route: any) => {
-  showAlternatives.value = false
-  
-  // Salvează călătoria în istoric
-  saveTripToHistory(route)
-  
-  // Curățăm traseele anterioare
-  walkingPath.value = []
-  secondWalkingPath.value = []
-  thirdBusPath.value = []
-  actualWalkingPath.value = []
-  actualSecondWalkingPath.value = []
-  
-  if (!route.segments || route.segments.length === 0) {
-    return
-  }
-  
-  const busSegments = route.segments.filter((s: any) => s.type === 'bus')
-  
-  if (busSegments.length === 0) {
-    // Walk-only route selected
-    if (route.routeType === 'walk-only' && savedUserLocation.value && savedDestination.value) {
-      actualWalkingPath.value = await buildWalkingPath(savedUserLocation.value, savedDestination.value)
-
-      const walkSeg = route.segments[0]
-      multimodalData.value = {
-        startLocation: t('yourLocation'),
-        endLocation: savedDestination.value.name,
-        boardingStation: '',
-        alightingStation: '',
-        busLine: '',
-        busColor: '',
-        busStationsList: [],
-        firstWalkDistance: walkSeg?.distance || 0,
-        firstWalkTime: walkSeg?.duration || 0,
-        secondWalkDistance: 0,
-        secondWalkTime: 0,
-        busTime: 0,
-        busStationsCount: 0,
-        busStartTime: '',
-        busEndTime: '',
-        departureTime: '',
-        arrivalTime: ''
-      }
-
-      showMultimodal.value = true
-      showTransfer.value = false
-
-      if (actualWalkingPath.value.length > 0) {
-        const bounds = L.latLngBounds(actualWalkingPath.value)
-        fitTrip(bounds)
-      }
-    }
-    return
-  }
-  
-  // Verificăm dacă e rută directă sau cu transfer
-  if (busSegments.length === 1) {
-    // RUTĂ DIRECTĂ
-    const segment = busSegments[0]
-    
-    try {
-      // Găsim ID-ul rutei din backend
-      const routes = await apiService.getRoutes()
-      const foundRoute = routes.find(r => r.routeNumber === segment.routeNumber)
-      
-      if (!foundRoute) {
-        return
-      }
-      
-      // Segmentul de autobuz (doar partea parcursă), GTFS sau OSRM ca rezervă
-      const busPart = await buildBusSegmentPath(foundRoute.id, segment.startStation, segment.endStation)
-
-      // Traseele de mers pe jos, dacă avem locația salvată
-      if (savedUserLocation.value && savedDestination.value) {
-        actualWalkingPath.value = await buildWalkingPath(savedUserLocation.value, { lat: segment.startStation.latitude, lon: segment.startStation.longitude })
-        actualSecondWalkingPath.value = await buildWalkingPath({ lat: segment.endStation.latitude, lon: segment.endStation.longitude }, savedDestination.value)
-      }
-
-      const tripPoints = [
-        ...actualWalkingPath.value,
-        ...busPart,
-        ...actualSecondWalkingPath.value
-      ]
-      
-      // Setăm segmentul de autobuz (doar între stațiile de urcare și coborâre)
-      walkingPath.value = busPart
-
-      // Afișăm panelul cu detalii
-      multimodalData.value = {
-        startLocation: t('yourLocation'),
-        endLocation: t('theDestination'),
-        boardingStation: segment.startStation.name,
-        alightingStation: segment.endStation.name,
-        busLine: segment.routeNumber,
-        busColor: segment.color || '#3b82f6',
-        busStationsList: [segment.startStation.name, segment.endStation.name],
-        firstWalkDistance: 0,
-        firstWalkTime: 0,
-        secondWalkDistance: 0,
-        secondWalkTime: 0,
-        busTime: segment.duration || 0,
-        busStationsCount: segment.stationCount || 0,
-        busStartTime: segment.startTime || '',
-        busEndTime: segment.endTime || '',
-        departureTime: route.departureTime || '',
-        arrivalTime: route.arrivalTime || ''
-      }
-
-      showMultimodal.value = true
-      
-      // Centrează harta pe traseu complet
-      if (tripPoints.length > 0) {
-        const bounds = L.latLngBounds(tripPoints)
-        fitTrip(bounds)
-      }
-      
-    } catch {
-    }
-    
-  } else if (busSegments.length >= 2) {
-    // RUTĂ CU TRANSFER (2 sau 3 autobuze)
-    const segment1 = busSegments[0]
-    const segment2 = busSegments[1]
-    const segment3 = busSegments[2] || null
-    const transferSegment = route.segments.find((s: any) => s.type === 'transfer')
-
-    const buildBusPart = async (busSegment: any): Promise<[number, number][]> => {
-      const routes = await apiService.getRoutes()
-      const foundRoute = routes.find(r => r.routeNumber === busSegment.routeNumber)
-      if (!foundRoute) return []
-      return buildBusSegmentPath(foundRoute.id, busSegment.startStation, busSegment.endStation)
-    }
-
-    try {
-      const busPart1 = await buildBusPart(segment1)
-      const busPart2 = await buildBusPart(segment2)
-      const busPart3 = segment3 ? await buildBusPart(segment3) : []
-
-      // Calculăm traseele de mers pe jos
-      if (savedUserLocation.value && savedDestination.value) {
-        const lastSegmentEnd = segment3 ? segment3.endStation : segment2.endStation
-        actualWalkingPath.value = await buildWalkingPath(savedUserLocation.value, { lat: segment1.startStation.latitude, lon: segment1.startStation.longitude })
-        actualSecondWalkingPath.value = await buildWalkingPath({ lat: lastSegmentEnd.latitude, lon: lastSegmentEnd.longitude }, savedDestination.value)
-      }
-
-      const tripPoints = [
-        ...actualWalkingPath.value,
-        ...busPart1,
-        ...busPart2,
-        ...busPart3,
-        ...actualSecondWalkingPath.value
-      ]
-
-      // Setăm segmentele pe hartă
-      walkingPath.value = busPart1
-      secondWalkingPath.value = busPart2
-      thirdBusPath.value = busPart3
-
-      const firstTransferStation = transferSegment?.station || segment1.endStation
-      const secondTransferStation = segment3 ? segment2.endStation : null
-      const finalSegment = segment3 || segment2
-
-      transferData.value = {
-        startName: t('yourLocation'),
-        endName: t('theDestination'),
-        boardingStation: segment1.startStation,
-        transferStation: firstTransferStation,
-        transferStation2: secondTransferStation,
-        alightingStation: finalSegment.endStation,
-        route1Number: segment1.routeNumber,
-        route1Color: segment1.color || '#3b82f6',
-        route1StationsCount: segment1.stationCount || 0,
-        route2Number: segment2.routeNumber,
-        route2Color: segment2.color || '#10b981',
-        route2StationsCount: segment2.stationCount || 0,
-        route3Number: segment3?.routeNumber || '',
-        route3Color: segment3?.color || '#dc2626',
-        route3StationsCount: segment3?.stationCount || 0,
-        firstWalkDistance: 0,
-        firstWalkTime: 0,
-        busTime1: segment1.duration || 0,
-        busTime2: segment2.duration || 0,
-        busTime3: segment3?.duration || 0,
-        secondWalkDistance: 0,
-        secondWalkTime: 0,
-        bus1StartTime: segment1.startTime || '',
-        bus1EndTime: segment1.endTime || '',
-        bus2StartTime: segment2.startTime || '',
-        bus2EndTime: segment2.endTime || '',
-        bus3StartTime: segment3?.startTime || '',
-        bus3EndTime: segment3?.endTime || '',
-        departureTime: route.departureTime || '',
-        arrivalTime: route.arrivalTime || ''
-      }
-
-      showTransfer.value = true
-      showMultimodal.value = false
-
-      if (tripPoints.length > 0) {
-        const bounds = L.latLngBounds(tripPoints)
-        fitTrip(bounds)
-      }
-    } catch {
-    }
-  }
-}
-
-// Handler pentru traseu multimodal (mers pe jos + autobuz + mers pe jos)
-const handleMultimodalRouteRequested = async (
-  userLoc: { lat: number; lon: number; name?: string },
-  destination: { lat: number; lon: number; name: string }
-) => {
-  
-  // Salvăm locația și destinația pentru calculul ulterior
-  savedUserLocation.value = userLoc
-  savedDestination.value = destination
-  
-  // 1. Găsește stația cea mai apropiată de utilizator
-  const startStation = findNearestStation(userLoc.lat, userLoc.lon, props.allStations)
-  if (!startStation) {
-    return
-  }
-  
-  // 2. Găsește stația cea mai apropiată de destinație
-  const endStation = findNearestStation(destination.lat, destination.lon, props.allStations)
-  if (!endStation) {
-    return
-  }
-  
-  
-  // 2.5. Fetch alternative routes - ÎNTOTDEAUNA
-  const alternatives = await fetchAlternativeRoutes(startStation.id, endStation.id)
-
-  // Calculate direct walking distance and time
-  const directWalkDistanceKm = haversineKm(userLoc.lat, userLoc.lon, destination.lat, destination.lon)
-  const directWalkTimeMin = Math.round((directWalkDistanceKm / 5) * 60) // 5 km/h walking speed
-
-  // Add walking-only option when distance is walkable (< 3km ~36min)
-  // or when it's faster than the best bus alternative
-  const fastestBusTime = alternatives.length > 0 ? alternatives[0].totalDuration : Infinity
-  if (directWalkDistanceKm < 3 || directWalkTimeMin <= fastestBusTime) {
-    const walkOption = {
-      routeId: 'walk-only',
-      routeNumber: '',
-      routeType: 'walk-only',
-      totalDuration: directWalkTimeMin,
-      routeRank: 0,
-      routeCategory: directWalkTimeMin <= fastestBusTime ? t('walkDirectly') : '',
-      segments: [{
-        type: 'walk',
-        duration: directWalkTimeMin,
-        distance: Math.round(directWalkDistanceKm * 1000)
-      }]
-    }
-
-    if (directWalkTimeMin <= fastestBusTime) {
-      alternatives.unshift(walkOption)
-    } else {
-      alternatives.push(walkOption)
-    }
-    // Re-rank
-    alternatives.forEach((alt: any, idx: number) => { alt.routeRank = idx + 1 })
-  }
-
-  // Varianta pe jos e mereu adăugată când nu există autobuz, deci lista nu e niciodată goală
-  alternativeRoutes.value = alternatives
-  showAlternatives.value = true
-}
-
-// Închide panoul de direcții
-const closeDirections = () => {
-  showDirections.value = false
-  walkingPath.value = []
-  snappedStart.value = null
-  snappedEnd.value = null
-  walkingStart.value = null
-  walkingEnd.value = null
-  selectedAddress.value = null
-}
-
-// Închide panoul multimodal
-const closeMultimodal = () => {
-  showMultimodal.value = false
-  walkingPath.value = []
-  secondWalkingPath.value = []
-  thirdBusPath.value = []
-  routePath.value = []
-  actualWalkingPath.value = []
-  actualSecondWalkingPath.value = []
-  walkingStart.value = null
-  walkingEnd.value = null
-  snappedStart.value = null
-  snappedEnd.value = null
-  selectedAddress.value = null
-  emit('routeSelected', 0, [])
-  multimodalData.value = {
-    startLocation: '',
-    endLocation: '',
-    boardingStation: '',
-    alightingStation: '',
-    busLine: '',
-    busColor: '#3b82f6',
-    busStationsList: [],
-    firstWalkDistance: 0,
-    firstWalkTime: 0,
-    secondWalkDistance: 0,
-    secondWalkTime: 0,
-    busTime: 0,
-    busStationsCount: 0,
-    busStartTime: '',
-    busEndTime: '',
-    departureTime: '',
-    arrivalTime: ''
-  }
-}
-
-// Handler pentru selectarea unei călătorii din istoric
-const handleTripSelected = async (trip: TripHistoryItem) => {
-  
-  // Setăm locațiile
-  savedUserLocation.value = trip.startCoords
-  savedDestination.value = {
-    lat: trip.endCoords.lat,
-    lon: trip.endCoords.lon,
-    name: trip.endLocation
-  }
-  
-  // Găsim stațiile apropiate
-  const startStation = findNearestStation(trip.startCoords.lat, trip.startCoords.lon, props.allStations)
-  const endStation = findNearestStation(trip.endCoords.lat, trip.endCoords.lon, props.allStations)
-  
-  if (!startStation || !endStation) {
-    return
-  }
-  
-  // Fetch alternative routes
-  const alternatives = await fetchAlternativeRoutes(startStation.id, endStation.id)
-
-  // Add walking option for trip history too
-  const dest = savedDestination.value!
-  const walkDist = haversineKm(trip.startCoords.lat, trip.startCoords.lon, dest.lat, dest.lon)
-  const walkTime = Math.round((walkDist / 5) * 60)
-  const bestBus = alternatives.length > 0 ? alternatives[0].totalDuration : Infinity
-  if (walkDist < 3 || walkTime <= bestBus) {
-    const walkOpt = {
-      routeId: 'walk-only',
-      routeNumber: '',
-      routeType: 'walk-only',
-      totalDuration: walkTime,
-      routeRank: 0,
-      routeCategory: walkTime <= bestBus ? t('walkDirectly') : '',
-      segments: [{ type: 'walk', duration: walkTime, distance: Math.round(walkDist * 1000) }]
-    }
-    if (walkTime <= bestBus) {
-      alternatives.unshift(walkOpt)
-    } else {
-      alternatives.push(walkOpt)
-    }
-    alternatives.forEach((alt: any, idx: number) => { alt.routeRank = idx + 1 })
-  }
-
-  if (alternatives.length > 0) {
-    alternativeRoutes.value = alternatives
-    showAlternatives.value = true
-    showTripHistory.value = false
-  }
-}
-
-// Salvează călătoria în istoric când se selectează o rută
-const saveTripToHistory = (route: any) => {
-  if (!savedUserLocation.value || !savedDestination.value) {
-    return
-  }
-  
-  const busSegments = route.segments?.filter((s: any) => s.type === 'bus') || []
-  const busLines = busSegments.map((s: any) => s.routeNumber)
-  
-  tripHistoryService.saveTrip({
-    startLocation: t('yourLocation'),
-    endLocation: savedDestination.value.name,
-    startCoords: savedUserLocation.value,
-    endCoords: { lat: savedDestination.value.lat, lon: savedDestination.value.lon },
-    routeType: busSegments.length === 1 ? 'direct' : 'transfer',
-    routeDetails: {
-      busLines,
-      totalDuration: route.totalDuration || 0,
-      totalStations: route.totalStations || 0,
-      transferStation: busSegments.length > 1 ? busSegments[0].endStation?.name : undefined
-    }
-  })
-}
-
-// Închide panoul de transfer
-const closeTransfer = () => {
-  showTransfer.value = false
-  walkingPath.value = []
-  secondWalkingPath.value = []
-  thirdBusPath.value = []
-  routePath.value = []
-  actualWalkingPath.value = []
-  actualSecondWalkingPath.value = []
-  walkingStart.value = null
-  walkingEnd.value = null
-  snappedStart.value = null
-  snappedEnd.value = null
-  selectedAddress.value = null
-  emit('routeSelected', 0, [])
-  transferData.value = {
-    startName: '',
-    endName: '',
-    boardingStation: null,
-    transferStation: null,
-    transferStation2: null,
-    alightingStation: null,
-    route1Number: '',
-    route1Color: '#3b82f6',
-    route1StationsCount: 0,
-    route2Number: '',
-    route2Color: '#3b82f6',
-    route2StationsCount: 0,
-    route3Number: '',
-    route3Color: '#dc2626',
-    route3StationsCount: 0,
-    firstWalkDistance: 0,
-    firstWalkTime: 0,
-    busTime1: 0,
-    busTime2: 0,
-    busTime3: 0,
-    secondWalkDistance: 0,
-    secondWalkTime: 0,
-    bus1StartTime: '',
-    bus1EndTime: '',
-    bus2StartTime: '',
-    bus2EndTime: '',
-    bus3StartTime: '',
-    bus3EndTime: '',
-    departureTime: '',
-    arrivalTime: ''
-  }
-}
-
-// Watch pentru planul de călătorie selectat din Sidebar (Planificare tab)
-watch(() => props.tripPlan, async (plan) => {
-  if (!plan) return
-
-  // Resetăm starea anterioară
-  walkingPath.value = []
-  secondWalkingPath.value = []
-  thirdBusPath.value = []
-  actualWalkingPath.value = []
-  actualSecondWalkingPath.value = []
-  showMultimodal.value = false
-  showTransfer.value = false
-  showDirections.value = false
-
-  const boarding = plan.boardingStation
-  const alighting = plan.alightingStation
-  const transfer = plan.transferStation ?? null
-  const planBusSegments = (plan.busSegments ?? []).filter(segment => segment.routeId > 0)
-
-  const resolveStationByName = (name?: string): Station | null => {
-    if (!name) return null
-    return props.allStations.find(station => station.name === name) ?? null
-  }
-
-  const firstBusSegment = planBusSegments[0] ?? null
-  const secondBusSegment = planBusSegments[1] ?? null
-  const thirdBusSegment = planBusSegments[2] ?? null
-
-  const firstTransferStation = transfer
-    ?? resolveStationByName(firstBusSegment?.endStationName)
-  const secondTransferStation = thirdBusSegment
-    ? resolveStationByName(secondBusSegment?.endStationName)
-    : null
-
-  // Colectăm toate căile pentru a calcula bounds
-  const allPoints: [number, number][] = []
-
-  // 1. Mers pe jos: origin → stație urcare (dacă originea e adresă, nu stație)
-  if (plan.walkToStartMinutes && plan.walkToStartMinutes > 0) {
-    actualWalkingPath.value = await buildWalkingPath({ lat: plan.originLat, lon: plan.originLon }, { lat: boarding.latitude, lon: boarding.longitude })
-    allPoints.push(...actualWalkingPath.value)
-  } else {
-    allPoints.push([plan.originLat, plan.originLon])
-  }
-
-  // 2. Segmentele de autobuz (1, 2 și 3 dacă există)
-  const firstBusRouteId = firstBusSegment?.routeId ?? plan.route1Id
-  const firstBusEndStation = firstTransferStation ?? alighting
-
-  if (firstBusRouteId > 0 && firstBusEndStation) {
-    const busSegment1Path = await buildBusSegmentPath(firstBusRouteId, boarding, firstBusEndStation)
-    if (busSegment1Path.length > 0) {
-      walkingPath.value = busSegment1Path
-      allPoints.push(...busSegment1Path)
-    }
-  }
-
-  const secondBusRouteId = secondBusSegment?.routeId ?? plan.route2Id ?? 0
-  const secondBusStartStation = firstTransferStation
-  const secondBusEndStation = secondTransferStation ?? alighting
-
-  if (plan.type === 'transfer' && secondBusRouteId > 0 && secondBusStartStation) {
-    const busSegment2Path = await buildBusSegmentPath(secondBusRouteId, secondBusStartStation, secondBusEndStation)
-    if (busSegment2Path.length > 0) {
-      secondWalkingPath.value = busSegment2Path
-      allPoints.push(...busSegment2Path)
-    }
-  }
-
-  const thirdBusRouteId = thirdBusSegment?.routeId ?? 0
-  if (plan.type === 'transfer' && thirdBusRouteId > 0 && secondTransferStation) {
-    const busSegment3Path = await buildBusSegmentPath(thirdBusRouteId, secondTransferStation, alighting)
-    if (busSegment3Path.length > 0) {
-      thirdBusPath.value = busSegment3Path
-      allPoints.push(...busSegment3Path)
-    }
-  }
-
-  // 4. Mers pe jos: stație coborâre → destinație
-  if (plan.walkToEndMinutes && plan.walkToEndMinutes > 0) {
-    actualSecondWalkingPath.value = await buildWalkingPath({ lat: alighting.latitude, lon: alighting.longitude }, { lat: plan.destLat, lon: plan.destLon })
-    allPoints.push(...actualSecondWalkingPath.value)
-  } else {
-    allPoints.push([plan.destLat, plan.destLon])
-  }
-
-  // Salvăm pentru panoul de detalii
-  savedUserLocation.value = { lat: plan.originLat, lon: plan.originLon }
-  savedDestination.value = { lat: plan.destLat, lon: plan.destLon, name: plan.destName }
-
-  if (plan.type === 'direct') {
-    // Stil identic cu varianta de rută alternativă directă: segmentul autobuzului
-    // este păstrat în walkingPath (linie albastră groasă), cu panel multimodal.
-  
-    multimodalData.value = {
-      startLocation: plan.originName,
-      endLocation: plan.destName,
-      boardingStation: boarding.name,
-      alightingStation: alighting.name,
-      busLine: plan.route1Number,
-      busColor: plan.route1Color || '#3b82f6',
-      busStationsList: [boarding.name, alighting.name],
-      firstWalkDistance: 0,
-      firstWalkTime: plan.walkToStartMinutes ?? 0,
-      secondWalkDistance: 0,
-      secondWalkTime: plan.walkToEndMinutes ?? 0,
-      busTime: plan.stationsBetween * 2,
-      busStationsCount: plan.stationsBetween ?? 0,
-      busStartTime: '',
-      busEndTime: '',
-      departureTime: '',
-      arrivalTime: ''
-    }
-    showMultimodal.value = true
-  } else if (plan.type === 'transfer' && transfer) {
-    const route2Color = secondBusSegment?.color || plan.route2Color || '#10b981'
-    const route3Color = thirdBusSegment?.color || '#dc2626'
-    const route2Stations = secondBusSegment?.stationCount ?? plan.route2StationsCount ?? 0
-    const route3Stations = thirdBusSegment?.stationCount ?? 0
-
-    transferData.value = {
-      startName: plan.originName,
-      endName: plan.destName,
-      boardingStation: boarding,
-      transferStation: firstTransferStation,
-      transferStation2: secondTransferStation,
-      alightingStation: alighting,
-      route1Number: plan.route1Number,
-      route1Color: plan.route1Color || '#3b82f6',
-      route1StationsCount: plan.route1StationsCount ?? 0,
-      route2Number: secondBusSegment?.routeNumber || plan.route2Number || '',
-      route2Color,
-      route2StationsCount: route2Stations,
-      route3Number: thirdBusSegment?.routeNumber || '',
-      route3Color,
-      route3StationsCount: route3Stations,
-      firstWalkDistance: 0,
-      firstWalkTime: plan.walkToStartMinutes ?? 0,
-      busTime1: (plan.route1StationsCount ?? 0) * 2,
-      busTime2: route2Stations * 2,
-      busTime3: route3Stations * 2,
-      secondWalkDistance: 0,
-      secondWalkTime: plan.walkToEndMinutes ?? 0,
-      bus1StartTime: '',
-      bus1EndTime: '',
-      bus2StartTime: '',
-      bus2EndTime: '',
-      bus3StartTime: '',
-      bus3EndTime: '',
-      departureTime: '',
-      arrivalTime: ''
-    }
-    showTransfer.value = true
-  }
-
-  // Fit bounds
-  if (allPoints.length > 0 && map.value?.leafletObject) {
-    const bounds = L.latLngBounds(allPoints)
-    fitTrip(bounds)
-  }
+// Planul ales în planificatorul din Sidebar
+watch(() => props.tripPlan, plan => {
+  if (plan) void tripView.drawPlan(plan)
 }, { deep: true })
 
 // Set trip mode
@@ -2594,7 +1359,7 @@ const handleRouteSearchRequested = async (
   destination: { lat: number; lon: number; name: string }
 ) => {
   
-  // Use multimodal route handler
+  // fără numele originii: călătoria pornește de la un punct
   await handleMultimodalRouteRequested(
     { lat: origin.lat, lon: origin.lon },
     destination
@@ -2666,10 +1431,6 @@ const getStationETAs = (stationId: number): StationEta[] => {
     routeLabel: routeId => busLines.get(routeId) || String(routeId)
   })
 }
-
-// Sosirile se calculează doar pentru stația al cărei popup e deschis
-const openStopId = ref<number | null>(null)
-const openStopArrivals = computed(() => openStopId.value === null ? [] : getStationETAs(openStopId.value))
 </script>
 
 <style scoped>
@@ -2765,66 +1526,6 @@ const openStopArrivals = computed(() => openStopId.value === null ? [] : getStat
 .toast-enter-from, .toast-leave-to {
   opacity: 0;
   transform: translate(-50%, -20px);
-}
-
-/* Pinii unei călătorii: origine (cerc), urcare/coborâre (stație), transfer, destinație (pătrat) */
-.trip-pin {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  filter: drop-shadow(0 2px 4px rgba(22, 24, 29, 0.25));
-}
-
-.pin-bubble {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  border: 3px solid #fff;
-}
-
-.pin-tail {
-  width: 0;
-  height: 0;
-  border-left: 5px solid transparent;
-  border-right: 5px solid transparent;
-  margin-top: -1px;
-}
-
-.origin-pin .pin-bubble {
-  width: 26px;
-  height: 26px;
-  background: var(--accent-primary);
-}
-
-.boarding-pin .pin-bubble,
-.alighting-pin .pin-bubble {
-  width: 24px;
-  height: 24px;
-  background: #16181d;
-}
-.boarding-tail,
-.alighting-tail {
-  border-top: 9px solid #16181d;
-}
-
-.transfer-pin .pin-bubble {
-  width: 30px;
-  height: 30px;
-  background: #e8a100;
-}
-.transfer-pin .pin-bubble svg {
-  stroke: #16181d;
-}
-
-.dest-pin .pin-bubble {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  background: #16181d;
-}
-.dest-tail {
-  border-top: 11px solid #16181d;
 }
 
 /* Confirmarea alertelor de sosire */
