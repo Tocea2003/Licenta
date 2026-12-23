@@ -1,17 +1,18 @@
 <template>
   <aside class="sidebar" :aria-label="t('planning')">
 
-    <!-- Header -->
+    <!-- Header: marca pe ecrane mari; pe telefon, ecran întreg cu buton înapoi și titlu -->
     <header class="sidebar-header">
+      <button type="button" class="icon-btn close-panel" :aria-label="t('planClosePanel')" @click="emit('close')">
+        <ArrowLeft :size="22" aria-hidden="true" />
+      </button>
       <span class="brand-mark" aria-hidden="true"><BusFront :size="20" /></span>
       <span class="brand-text">
         <span class="brand-name">Tursib</span>
         <span class="brand-sub">Sibiu</span>
       </span>
+      <h1 class="screen-title">{{ screenTitle }}</h1>
       <span v-if="liveBusesStore.buses.length" class="live-badge" :title="liveSourceLabel">{{ t('live') }}</span>
-      <button type="button" class="icon-btn close-panel" :aria-label="t('planClosePanel')" @click="emit('close')">
-        <X :size="20" aria-hidden="true" />
-      </button>
     </header>
 
     <!-- Tab Bar -->
@@ -172,64 +173,15 @@
           </div>
         </div>
 
-        <div v-if="selectedScheduleStation" class="schedule-panel">
-          <div class="board-header">
-            <div class="board-heading">
-              <span class="board-eyebrow">{{ t('stationLabel') }}</span>
-              <h2 class="board-title">{{ selectedScheduleStation.name }}</h2>
-            </div>
-            <button
-              type="button"
-              class="icon-btn board-map"
-              :aria-label="t('planShowOnMap')"
-              @click="showStationOnMap(selectedScheduleStation)"
-            >
-              <MapPinned :size="20" aria-hidden="true" />
-            </button>
-          </div>
-
-          <PanelSkeleton v-if="loadingSchedule" :label="t('loadingSchedule')" :count="4" />
-
-          <PanelState
-            v-else-if="scheduleError"
-            tone="error"
-            retryable
-            :icon="ServerOff"
-            :title="t('planOfflineTitle')"
-            :text="t('planScheduleError')"
-            @retry="loadSchedule(selectedScheduleStation)"
-          />
-
-          <PanelState
-            v-else-if="scheduleETAs.length === 0"
-            retryable
-            :icon="CalendarX2"
-            :title="t('noServicesNextHour')"
-            @retry="loadSchedule(selectedScheduleStation)"
-          />
-
-          <template v-else>
-            <div class="section-title"><span>{{ t('planNextHour') }}</span></div>
-            <ul class="card-list">
-              <li
-                v-for="(eta, index) in scheduleETAs"
-                :key="`${eta.routeNumber}-${eta.arrivalTime}`"
-                class="departure"
-                :class="{ next: index === 0 }"
-              >
-                <span class="line-pill line-pill--lg" :style="{ background: eta.color }">{{ eta.routeNumber }}</span>
-                <span class="departure-info">
-                  <span class="departure-dest">{{ eta.direction || eta.routeName }}</span>
-                  <span class="departure-sub">{{ eta.routeName }}</span>
-                </span>
-                <span class="departure-when">
-                  <span class="departure-time" :class="{ urgent: eta.countdown < 120 }">{{ formatETA(eta.countdown) }}</span>
-                  <span class="departure-clock">{{ formatClock(eta.arrivalTime) }}</span>
-                </span>
-              </li>
-            </ul>
-          </template>
-        </div>
+        <DepartureBoard
+          v-if="selectedScheduleStation"
+          :station-name="selectedScheduleStation.name"
+          :departures="scheduleETAs"
+          :loading="loadingSchedule"
+          :error="scheduleError"
+          @retry="loadSchedule(selectedScheduleStation)"
+          @show-map="showStationOnMap(selectedScheduleStation)"
+        />
 
         <PanelState
           v-else-if="scheduleQuery && filteredScheduleStations.length === 0 && stationsStatus === 'ready'"
@@ -373,21 +325,28 @@
             :text="t('planAddressError')"
           />
 
-          <section v-else-if="planResults.length > 0" class="plan-results" :aria-label="t('selectedResults')">
+          <section v-else-if="planResults.length > 0" class="plan-results" :aria-label="t('tripResults')">
             <div class="results-header">
-              <span class="section-title">{{ planResults.length }} {{ planResults.length === 1 ? t('resultSingular') : t('selectedResults') }}</span>
-              <span class="results-sub">{{ planResults[0]?.originName }} → {{ planResults[0]?.destName }}</span>
+              <h2 class="section-title">{{ variantsLabel }}</h2>
+              <span class="results-source">{{ resultsSource }}</span>
             </div>
+            <p v-if="planResults.some(r => r.estimated)" class="estimate-note">{{ t('tripEstimatedNote') }}</p>
 
             <PlanResultCard
               v-for="(result, idx) in planResults"
               :key="idx"
               :result="result"
-              :best="idx === 0"
               :selected="selectedResultIdx === idx"
+              :expanded="(selectedResultIdx ?? 0) === idx"
+              :fastest="idx === fastestIdx"
+              :now="wallNow"
+              :can-save="canSaveDestination"
+              :saved="isFavorite(result.destLat, result.destLon)"
               @select="selectPlanResult(result, idx)"
-              @show-map="emit('close')"
+              @show-map="showPlanOnMap(result, idx)"
+              @save="saveDestination(result)"
             />
+            <p v-if="saveFailed" class="estimate-note" role="alert">{{ t('tripSaveFailed') }}</p>
           </section>
 
           <PanelState
@@ -403,6 +362,14 @@
             :title="t('tripPlanningTitle')"
             :text="t('tripPlanningHint')"
           />
+
+          <!-- Doar pe jos: traseu pietonal real (Valhalla), nu linie dreaptă -->
+          <article v-if="walkOnly && !isSearching" class="walk-card">
+            <Footprints :size="22" aria-hidden="true" />
+            <span class="walk-card__title">{{ t('walkOnFoot') }}</span>
+            <span class="walk-card__distance">{{ (walkOnly.distanceM / 1000).toFixed(1) }} km</span>
+            <span class="walk-card__time">{{ Math.max(1, Math.round(walkOnly.durationS / 60)) }} min</span>
+          </article>
         </div>
       </template>
     </div>
@@ -421,9 +388,17 @@ import { searchAddresses } from '@/services/geocodingService'
 import PanelSkeleton from '@/components/sidebar/PanelSkeleton.vue'
 import PanelState from '@/components/sidebar/PanelState.vue'
 import PlanResultCard from '@/components/sidebar/PlanResultCard.vue'
+import DepartureBoard, { type Departure } from '@/components/sidebar/DepartureBoard.vue'
+import { selectedTrip } from '@/components/sidebar/selectedTrip'
+import { useFavorites } from '@/composables/useFavorites'
+import { fetchWalkingRoute, type WalkingRoute } from '@/services/valhallaService'
+import {
+  buildItinerary, countForm, formatClock as formatWallClock, minutesBetween, pickResults,
+  toRequestDateTime, toWallClock, wallClockFrom, type TripLeg
+} from '@/utils/tripPlan'
 import { expectList, isServerFailure, withTimeout } from '@/components/sidebar/requests'
 import {
-  ArrowUpDown, Bus, BusFront, CalendarX2, ChevronDown, Clock, Compass,
+  ArrowLeft, ArrowUpDown, Bus, BusFront, ChevronDown, Clock, Compass, Footprints,
   Map as MapIcon, MapPin, MapPinned, MapPinOff, Route as RouteIcon, Search, SearchX, ServerOff, WifiOff, X
 } from 'lucide-vue-next'
 
@@ -436,7 +411,7 @@ const props = withDefaults(defineProps<{
   stationsStatus: 'ready'
 })
 
-const { t } = useLanguage()
+const { t, currentLanguage } = useLanguage()
 
 // Sursa pozițiilor live (tooltip pe badge-ul LIVE): pipeline-ul MQTT → Kafka → SignalR sau Firebase
 const liveBusesStore = useLiveBusesStore()
@@ -460,10 +435,14 @@ const emit = defineEmits<{
 type TabId = 'routes' | 'schedule' | 'plan'
 const activeTab = ref<TabId>('plan')
 const tabs = computed(() => [
-  { id: 'plan' as TabId, icon: RouteIcon, label: t('planning') },
-  { id: 'schedule' as TabId, icon: Clock, label: t('schedule') },
+  { id: 'plan' as TabId, icon: RouteIcon, label: t('tripTabPlan') },
+  { id: 'schedule' as TabId, icon: Clock, label: t('tripTabDepartures') },
   { id: 'routes' as TabId, icon: MapIcon, label: t('routes') },
 ])
+const screenTitle = computed(() =>
+  activeTab.value === 'plan' ? t('tripScreenTitle')
+    : activeTab.value === 'schedule' ? t('tripTabDepartures')
+      : t('routes'))
 
 watch(activeTab, (newTab) => {
   if (newTab !== 'routes' && selectedRouteId.value !== null) deselectRoute()
@@ -567,19 +546,10 @@ const selectRoute = async (routeId: number) => {
 }
 
 // ===================== TAB: ORAR =====================
-interface ETAItem {
-  routeNumber: string
-  routeName: string
-  direction: string
-  arrivalTime: number
-  countdown: number
-  color: string
-}
-
 const scheduleQuery = ref('')
 const selectedScheduleStation = ref<Station | null>(null)
 const filteredScheduleStations = ref<Station[]>([])
-const scheduleETAs = ref<ETAItem[]>([])
+const scheduleETAs = ref<Departure[]>([])
 const loadingSchedule = ref(false)
 const scheduleError = ref(false)
 let countdownTimer: number | null = null
@@ -639,7 +609,7 @@ const loadSchedule = async (station: Station) => {
 const buildETAs = (schedule: StationScheduleEntry[]) => {
   const now = new Date()
   const currentMinutes = now.getHours() * 60 + now.getMinutes()
-  const etas: ETAItem[] = []
+  const etas: Departure[] = []
   const seen = new Set<string>()
   for (const entry of schedule) {
     const entryMinutes = parseTimeToMinutes(entry.departureTime)
@@ -658,7 +628,7 @@ const buildETAs = (schedule: StationScheduleEntry[]) => {
       color:       entry.routeColor || '#3b82f6',
     })
   }
-  scheduleETAs.value = etas.sort((a, b) => a.arrivalTime - b.arrivalTime).slice(0, 10)
+  scheduleETAs.value = etas.sort((a, b) => a.arrivalTime - b.arrivalTime)
 }
 
 const startCountdown = () => {
@@ -669,16 +639,6 @@ const startCountdown = () => {
       .map(e => ({ ...e, countdown: Math.max(0, Math.floor((e.arrivalTime - now) / 1000)) }))
       .filter(e => e.countdown > 0)
   }, 1000)
-}
-
-const formatETA = (seconds: number): string => {
-  if (seconds < 60) return `${seconds}s`
-  return `${Math.floor(seconds / 60)} min`
-}
-
-const formatClock = (timestamp: number): string => {
-  const date = new Date(timestamp)
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
 const clearSchedule = () => {
@@ -726,8 +686,15 @@ export interface PlanResult {
   route1StationsCount?: number
   route2StationsCount?: number
   transferStation?: Station
+  /** Plecarea de la origine și sosirea la destinație, "HH:MM". */
   departureTime: string
   arrivalTime: string
+  /** Aceleași momente ca oră de pe ceas (vezi utils/tripPlan). */
+  departureAt: number
+  arrivalAt: number
+  /** Ore estimate de server, nu din orar. */
+  estimated: boolean
+  legs: TripLeg[]
   minutesUntil: number
   boardingStation: Station
   alightingStation: Station
@@ -753,7 +720,8 @@ export interface PlanResult {
 const planOriginQuery   = ref('')
 const planDestQuery     = ref('')
 const planTime          = ref(new Date().toTimeString().substring(0, 5))
-const planDate          = ref(new Date().toISOString().split('T')[0]) // Data selectată (azi implicit)
+const localDay = () => new Date(toWallClock(new Date())).toISOString().slice(0, 10)
+const planDate          = ref(localDay()) // Data selectată (azi implicit)
 const planMode           = ref<'leaveNow' | 'departAt' | 'arriveBy'>('leaveNow')
 const planOrigin        = ref<PlanLocation | null>(null)
 const planDest          = ref<PlanLocation | null>(null)
@@ -944,17 +912,6 @@ const parseTimeToMinutes = (time: string): number | null => {
   return h * 60 + m
 }
 
-const minutesToStr = (m: number) => `${String(Math.floor(m/60)%24).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`
-
-const buildDepartureDateTime = (time: string) => {
-  const [hoursRaw, minutesRaw] = time.split(':')
-  const hours = Number(hoursRaw)
-  const minutes = Number(minutesRaw)
-  const [year, month, day] = planDate.value!.split('-').map(Number)
-  const departure = new Date(year!, month! - 1, day!, hours, minutes, 0, 0)
-  return departure.toISOString()
-}
-
 let currentSearchId = 0
 
 const searchRoutes = async () => {
@@ -963,6 +920,8 @@ const searchRoutes = async () => {
   const mySearchId = ++currentSearchId
   isSearching.value = true; searchDone.value = false; planResults.value = []; selectedResultIdx.value = null
   planError.value = null
+  walkOnly.value = null
+  saveFailed.value = false
 
   try {
     // Fără lista de stații nu există călătorii: spune asta, nu „0 rezultate”.
@@ -977,15 +936,13 @@ const searchRoutes = async () => {
     }
 
     const origin = planOrigin.value!, dest = planDest.value!
-    const now = new Date()
-    const nowMin = now.getHours() * 60 + now.getMinutes()
-    const effectiveTime = planMode.value === 'leaveNow'
-      ? `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-      : planTime.value
-    const baseMin = parseTimeToMinutes(effectiveTime) ?? nowMin
-    const targetArrivalMin = planMode.value === 'arriveBy'
-      ? (parseTimeToMinutes(planTime.value) ?? nowMin)
-      : null
+    const now = toWallClock(new Date())
+    wallNow.value = now
+    canSaveDestination.value = Boolean(localStorage.getItem('token'))
+    const clockTime = planMode.value === 'leaveNow' ? formatWallClock(now) : planTime.value
+    // Nu pleci înainte de (departAt) / nu ajungi după (arriveBy) această oră
+    const requestedAt = wallClockFrom(planDate.value || localDay(), clockTime) ?? now
+    const mode = planMode.value === 'arriveBy' ? 'arriveBy' as const : 'departAt' as const
     const primaryMaxWalkMinutes = 25
     const fallbackMaxWalkMinutes = 45
 
@@ -1024,10 +981,15 @@ const searchRoutes = async () => {
           ? alightingCandidatesPrimary
           : alightingRaw.filter(station => walkMin(dest.lat, dest.lon, station.latitude, station.longitude) <= fallbackMaxWalkMinutes))
 
-    if (!finalBoardingCandidates.length || !finalAlightingCandidates.length) { searchDone.value = true; return }
+    if (!finalBoardingCandidates.length || !finalAlightingCandidates.length) {
+      searchDone.value = true
+      void loadWalkOnly(mySearchId, origin, dest)
+      return
+    }
 
-    // Map: cheie_ruta → cel mai bun rezultat (walking minim)
-    const bestByRoute = new Map<string, PlanResult>()
+    // Toate variantele primite, cu cheia liniilor folosite; alegerea o face pickResults
+    const candidates: { key: string; trip: PlanResult }[] = []
+    const routeKeys = new Set<string>()
     const attemptedPairs = new Set<string>()
     let serverReached = false
     let serverFailed = false
@@ -1049,25 +1011,13 @@ const searchRoutes = async () => {
           attemptedPairs.add(pairKey)
 
           try {
-            // Pregătește opțiunile pentru backend în funcție de modul de căutare.
-            // Pentru arriveBy, scade timpul de mers de la destinație (walkEnd) per pereche,
-            // astfel încât ora de sosire afișată (incl. walking final) să fie <= target.
-            let apiOptions: { mode: 'departAt' | 'arriveBy'; dateTime: string } | undefined
-            const today = new Date().toISOString().split('T')[0]
-            if (planMode.value === 'leaveNow' && planDate.value !== today) {
-              // Utilizatorul a selectat o altă zi dar modul „Pleacă acum" — trimite data selectată cu ora curentă
-              apiOptions = { mode: 'departAt', dateTime: buildDepartureDateTime(effectiveTime) }
-            } else if (planMode.value === 'departAt') {
-              apiOptions = { mode: 'departAt', dateTime: buildDepartureDateTime(planTime.value) }
-            } else if (planMode.value === 'arriveBy' && targetArrivalMin !== null) {
-              const walkEndMin = dest.type === 'address'
-                ? walkMin(alighting.latitude, alighting.longitude, dest.lat, dest.lon)
-                : 0
-              const adjustedArrivalMin = targetArrivalMin - walkEndMin
-              apiOptions = { mode: 'arriveBy', dateTime: buildDepartureDateTime(minutesToStr(Math.max(0, adjustedArrivalMin))) }
-            }
-            const routes = expectList(await withTimeout(
-              apiService.calculateRouteAlternatives(boarding.id, alighting.id, apiOptions)))
+            // Cere plecările pe care le poți prinde: după mersul până la stație
+            // (la arriveBy, scade mersul de la stație până la destinație).
+            const offset = mode === 'departAt'
+              ? (origin.type === 'address' ? walkMin(originLat, originLon, boarding.latitude, boarding.longitude) : 0)
+              : -(dest.type === 'address' ? walkMin(alighting.latitude, alighting.longitude, dest.lat, dest.lon) : 0)
+            const routes = expectList(await withTimeout(apiService.calculateRouteAlternatives(
+              boarding.id, alighting.id, { mode, dateTime: toRequestDateTime(requestedAt + offset * 60_000) })))
             serverReached = true
 
             for (const route of routes) {
@@ -1111,17 +1061,17 @@ const searchRoutes = async () => {
                 stationCount: segment.stationCount ?? 0
               }))
 
-              let depMin: number
-              let arrMin: number
-              if (planMode.value === 'arriveBy' && targetArrivalMin !== null) {
-                arrMin = targetArrivalMin
-                depMin = arrMin - walkEnd - route.totalDuration - walkStart
-              } else {
-                depMin = baseMin + walkStart
-                arrMin = depMin + route.totalDuration + walkEnd
-              }
-              const totalWalk = walkStart + walkEnd
-              const minutesUntil = Math.max(0, depMin - nowMin)
+              const itinerary = buildItinerary({
+                segments: route.segments,
+                limitAt: requestedAt,
+                mode,
+                walkStartMinutes: walkStart,
+                walkEndMinutes: walkEnd,
+                totalDuration: route.totalDuration,
+                originName: origin.name,
+                destName: dest.name
+              })
+              if (!itinerary) continue
 
               const transferKey = isDirect
                 ? ''
@@ -1153,9 +1103,10 @@ const searchRoutes = async () => {
                 destName: dest.name,
                 walkToStartMinutes: walkStart > 0 ? walkStart : undefined,
                 walkToEndMinutes: walkEnd > 0 ? walkEnd : undefined,
-                departureTime: minutesToStr(depMin),
-                arrivalTime: minutesToStr(arrMin),
-                minutesUntil,
+                departureTime: formatWallClock(itinerary.departureAt),
+                arrivalTime: formatWallClock(itinerary.arrivalAt),
+                ...itinerary,
+                minutesUntil: Math.max(0, minutesBetween(now, itinerary.departureAt)),
                 busSegments: normalizedBusSegments
               }
 
@@ -1170,13 +1121,8 @@ const searchRoutes = async () => {
                 result.transferStation = firstBus.endStation
               }
 
-              const existing = bestByRoute.get(key)
-              if (!existing) {
-                bestByRoute.set(key, result)
-              } else {
-                const existingWalk = (existing.walkToStartMinutes ?? 0) + (existing.walkToEndMinutes ?? 0)
-                if (totalWalk < existingWalk) bestByRoute.set(key, result)
-              }
+              routeKeys.add(key)
+              candidates.push({ key, trip: result })
             }
           } catch (err: any) {
             if (isServerFailure(err)) serverFailed = true
@@ -1191,27 +1137,18 @@ const searchRoutes = async () => {
 
       // Niciun răspuns de la server: nu mai lansa sutele de perechi rămase.
       if (serverFailed && !serverReached) break
-      if (bestByRoute.size >= 6) break
+      if (routeKeys.size >= 6) break
     }
 
-    const results = [...bestByRoute.values()]
-
-    // Sortare: direct primul, apoi walking minim, apoi plecare mai rapidă
-    results.sort((a, b) => {
-      if (a.type !== b.type) return a.type === 'direct' ? -1 : 1
-      const walkA = (a.walkToStartMinutes ?? 0) + (a.walkToEndMinutes ?? 0)
-      const walkB = (b.walkToStartMinutes ?? 0) + (b.walkToEndMinutes ?? 0)
-      if (walkA !== walkB) return walkA - walkB
-      if (a.minutesUntil !== b.minutesUntil) return a.minutesUntil - b.minutesUntil
-      return a.arrivalTime.localeCompare(b.arrivalTime)
-    })
+    const results = pickResults(candidates)
     if (currentSearchId !== mySearchId) return // superseded by a newer search
-    planResults.value = results.slice(0, 8)
+    planResults.value = results
     if (!results.length && serverFailed) {
       planError.value = 'server'
       return
     }
     searchDone.value = true
+    void loadWalkOnly(mySearchId, origin, dest)
     await revealResults()
   } catch (err) {
     console.error('Route search failed:', err)
@@ -1223,8 +1160,60 @@ const searchRoutes = async () => {
 
 const selectPlanResult = (result: PlanResult, index: number) => {
   selectedResultIdx.value = index
+  selectedTrip.value = result
   incrementTrips()
   emit('planSelected', result)
+}
+
+const showPlanOnMap = (result: PlanResult, index: number) => {
+  if (selectedResultIdx.value !== index) selectPlanResult(result, index)
+  emit('close')
+}
+
+// „Pleacă în N min” se recalculează cât timp lista e pe ecran
+const wallNow = ref(toWallClock(new Date()))
+const clockTimer = window.setInterval(() => { wallNow.value = toWallClock(new Date()) }, 15_000)
+onUnmounted(() => window.clearInterval(clockTimer))
+
+const variantsLabel = computed(() => {
+  const n = planResults.value.length
+  return t(`tripVariants${countForm(n)}`, 'tripVariants', { n })
+})
+const resultsSource = computed(() => {
+  const estimated = planResults.value.filter(r => r.estimated).length
+  if (!estimated) return t('tripFromSchedule')
+  return estimated === planResults.value.length ? t('tripEstimatedTimes') : ''
+})
+/** Eticheta „cea mai rapidă” doar când are cu ce să fie comparată. */
+const fastestIdx = computed(() => {
+  const durations = planResults.value.map(r => r.arrivalAt - r.departureAt)
+  return durations.length > 1 ? durations.indexOf(Math.min(...durations)) : -1
+})
+
+// Destinația la favorite (doar pentru cine e autentificat)
+const { addFavorite, isFavorite } = useFavorites()
+const canSaveDestination = ref(false)
+const saveFailed = ref(false)
+const saveDestination = async (result: PlanResult) => {
+  saveFailed.value = false
+  const saved = await addFavorite({
+    name: result.destName,
+    address: result.destName,
+    lat: result.destLat,
+    lon: result.destLon,
+    type: 'custom',
+    icon: 'pin'
+  })
+  saveFailed.value = !saved
+}
+
+// Varianta „doar pe jos”, pentru distanțe la care mersul chiar e o opțiune
+const WALK_ONLY_MAX_METERS = 5000
+const walkOnly = ref<WalkingRoute | null>(null)
+const loadWalkOnly = async (searchId: number, origin: PlanLocation, dest: PlanLocation) => {
+  if (haversineM(origin.lat, origin.lon, dest.lat, dest.lon) > WALK_ONLY_MAX_METERS) return
+  const route = await fetchWalkingRoute(origin, dest, currentLanguage.value)
+  if (searchId === currentSearchId && !route.approximate) walkOnly.value = route
 }
 
 // Pe ecrane mici rezultatele apar sub formular: derulează până la ele.
@@ -1241,6 +1230,7 @@ onMounted(loadRoutes)
 onUnmounted(stopCountdown)
 
 const openPlanTab = () => { activeTab.value = 'plan' }
+const openScheduleTab = () => { activeTab.value = 'schedule' }
 
 const setPlanOrigin = (location: { lat: number; lon: number; name: string }) => {
   activeTab.value = 'plan'
@@ -1256,7 +1246,7 @@ const setPlanDestination = (location: { lat: number; lon: number; name: string }
   destSuggestions.value = []
 }
 
-defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
+defineExpose({ openPlanTab, openScheduleTab, setPlanOrigin, setPlanDestination })
 </script>
 
 <style scoped>
@@ -1319,8 +1309,16 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   color: var(--text-secondary);
 }
 
-.close-panel {
+/* .icon-btn are display: flex, deci selectorul trebuie să fie mai specific */
+.icon-btn.close-panel,
+.screen-title {
   display: none;
+}
+
+.screen-title {
+  margin: 0 auto 0 0;
+  font-size: 20px;
+  font-weight: var(--fw-bold);
 }
 
 /* ===== TABS ===== */
@@ -1748,17 +1746,59 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 
 .results-header {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
   padding: 0 2px;
 }
 
-.results-sub {
+.results-header h2 {
+  margin: 0;
+  font-family: var(--font-sans);
+}
+
+.results-source,
+.estimate-note {
   font-size: 13px;
   color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.estimate-note {
+  margin: 0;
+  padding: 0 2px;
+}
+
+.plan-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.walk-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-primary);
+  border-radius: 16px;
+  background: var(--bg-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.walk-card__title {
+  font-size: 15px;
+  font-weight: var(--fw-semibold);
+}
+
+.walk-card__distance {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.walk-card__time {
+  margin-left: auto;
+  font-size: 15px;
+  font-weight: var(--fw-bold);
 }
 
 /* ===== LISTS (trasee, plecări) ===== */
@@ -1766,20 +1806,22 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   list-style: none;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-lg);
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-xs);
-  overflow: hidden;
-}
-
-.card-list > li + li {
-  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* ===== ROUTES TAB ===== */
+.route-row {
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: var(--bg-primary);
+  overflow: hidden;
+}
+
 .route-row.active {
-  box-shadow: inset 4px 0 0 var(--line-color);
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--text-primary);
 }
 
 .route-item {
@@ -1787,8 +1829,8 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 56px;
-  padding: 10px 12px;
+  min-height: 60px;
+  padding: 12px;
   border: none;
   background: none;
   font: inherit;
@@ -1898,119 +1940,6 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
   cursor: pointer;
 }
 
-/* ===== SCHEDULE TAB ===== */
-.schedule-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.board-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 10px 14px 16px;
-  border-radius: var(--radius-lg);
-  background: #16181d;
-  color: #fff;
-}
-
-:global(.dark .sidebar .board-header) {
-  background: var(--bg-tertiary);
-}
-
-.board-heading {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.board-eyebrow {
-  font-size: 12px;
-  font-weight: var(--fw-bold);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #b9bcc4;
-}
-
-.board-title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: var(--fw-heavy);
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-}
-
-.board-map,
-.board-map:hover {
-  color: #fff;
-}
-
-.board-map:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.departure {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 64px;
-  padding: 10px 12px;
-}
-
-.departure.next {
-  background: var(--accent-primary-soft);
-}
-
-.departure-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.departure-dest {
-  font-weight: var(--fw-bold);
-  font-size: 15px;
-  line-height: 1.3;
-}
-
-.departure-sub {
-  font-size: 12px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.departure-when {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  flex-shrink: 0;
-}
-
-.departure-time {
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: var(--fw-heavy);
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-
-.departure-time.urgent {
-  color: var(--live-ink);
-}
-
-.departure-clock {
-  font-size: 12px;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
 .sr-only {
   position: absolute;
   width: 1px;
@@ -2022,15 +1951,67 @@ defineExpose({ openPlanTab, setPlanOrigin, setPlanDestination })
 
 /* ===== PHONE ===== */
 @media (max-width: 767px) {
-  /* Butonul de pe hartă e sub panou: închidem din antet */
-  .sidebar-header {
-    min-height: 64px;
-    padding: 12px 8px 10px 12px;
+  /* Ecran întreg (lățimea implicită din HomeView e de panou lateral) */
+  aside.sidebar {
+    width: 100%;
+    border-right: none;
   }
 
-  .close-panel,
+  .sidebar-header {
+    gap: 8px;
+    min-height: 64px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px 8px;
+  }
+
+  .icon-btn.close-panel,
+  .screen-title,
   .map-btn {
     display: flex;
+  }
+
+  .brand-mark,
+  .brand-text,
+  .plan-title {
+    display: none;
+  }
+
+  .tab-content {
+    padding: 16px 16px calc(24px + var(--safe-bottom));
+  }
+
+  /* Formularul ține de antet, pe toată lățimea */
+  .plan-form {
+    margin: -16px -16px 0;
+    padding: 12px 16px 16px;
+    border: none;
+    border-bottom: 1px solid var(--border-primary);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  /* „Când”: pastile, cea activă închisă la culoare */
+  .segmented {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0;
+    background: none;
+  }
+
+  .segmented button {
+    flex: 0 0 auto;
+    padding: 0 16px;
+    border: 1px solid var(--border-primary);
+    border-radius: 22px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 14px;
+  }
+
+  .segmented button.active {
+    border-color: var(--text-primary);
+    background: var(--text-primary);
+    color: var(--bg-primary);
+    box-shadow: none;
   }
 }
 
