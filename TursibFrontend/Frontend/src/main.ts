@@ -31,7 +31,9 @@ const app = createApp(App)
 app.use(createPinia())
 app.use(router)
 
-app.mount('#app')
+// Fără ruta inițială, paginile întregi (login, admin) ar crea harta și ar distruge-o imediat
+const mount = () => app.mount('#app')
+router.isReady().then(mount, mount)
 
 // Handle unhandled promise rejections (especially from vue-leaflet)
 window.addEventListener('unhandledrejection', (event) => {
