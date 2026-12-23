@@ -65,6 +65,50 @@ public class PlannerMidnightTests : IDisposable
         (await _sut.CalculateAlternativeRoutes(1, 2, arrivalTime: Wall(when))).MaxBy(r => r.ArrivalTime)!;
 
     [Fact]
+    public async Task DepartAt_LateEvening_DoesNotBoardTonightJustToWaitForTheMorningConnection()
+    {
+        // Linia 2 (B → C) nu mai circulă seara: cine pleacă la 23:00 ar aștepta în B până dimineață
+        _db.Stations.Add(new Station { Id = 3, Name = "C", Latitude = 45.80, Longitude = 24.13 });
+        _db.Routes.Add(new TursibBackend.Models.Route { Id = 2, RouteNumber = "2", Name = "Linia 2" });
+        _db.RouteStations.AddRange(
+            new RouteStation { Id = 3, RouteId = 2, StationId = 2, Order = 1 },
+            new RouteStation { Id = 4, RouteId = 2, StationId = 3, Order = 2 });
+        Trips("2026-12-23", At(23, 0));
+        Trips("2026-12-24", At(5, 50));
+        _db.Trips.Add(new Trip { TripId = "c", RouteId = 2, ServiceId = "s2026-12-24", DirectionId = 0 });
+        _db.StopTimes.AddRange(
+            new StopTime { TripId = "c", StopId = 2, StopSequence = 1, ArrivalTime = "06:10:00", DepartureTime = "06:10:00" },
+            new StopTime { TripId = "c", StopId = 3, StopSequence = 2, ArrivalTime = "06:20:00", DepartureTime = "06:20:00" });
+        _db.SaveChanges();
+
+        var routes = await _sut.CalculateAlternativeRoutes(1, 3, departureTime: Wall("2026-12-23T22:50:00"));
+
+        Assert.Equal(Wall("2026-12-24T05:50:00"), routes[0].DepartureTime);
+        Assert.All(routes, r => Assert.Equal(Wall("2026-12-24T06:20:00"), r.ArrivalTime));
+        Assert.Single(routes);
+    }
+
+    [Fact]
+    public async Task DepartAt_WhenTheOnlyConnectionMeansALongWait_StillOffersIt()
+    {
+        _db.Stations.Add(new Station { Id = 3, Name = "C", Latitude = 45.80, Longitude = 24.13 });
+        _db.Routes.Add(new TursibBackend.Models.Route { Id = 2, RouteNumber = "2", Name = "Linia 2" });
+        _db.RouteStations.AddRange(
+            new RouteStation { Id = 3, RouteId = 2, StationId = 2, Order = 1 },
+            new RouteStation { Id = 4, RouteId = 2, StationId = 3, Order = 2 });
+        Trips("2026-12-23", At(8, 0));
+        _db.Trips.Add(new Trip { TripId = "c", RouteId = 2, ServiceId = "s2026-12-23", DirectionId = 0 });
+        _db.StopTimes.AddRange(
+            new StopTime { TripId = "c", StopId = 2, StopSequence = 1, ArrivalTime = "14:00:00", DepartureTime = "14:00:00" },
+            new StopTime { TripId = "c", StopId = 3, StopSequence = 2, ArrivalTime = "14:10:00", DepartureTime = "14:10:00" });
+        _db.SaveChanges();
+
+        var routes = await _sut.CalculateAlternativeRoutes(1, 3, departureTime: Wall("2026-12-23T07:00:00"));
+
+        Assert.Equal(Wall("2026-12-23T14:10:00"), routes[0].ArrivalTime);
+    }
+
+    [Fact]
     public async Task DepartAt_JustAfterMidnight_TakesYesterdaysLateTrip()
     {
         Trips("2026-12-22", At(24, 10));

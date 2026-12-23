@@ -27,6 +27,7 @@ namespace TursibBackend.Services
         private const int MAX_SCHEDULE_SEARCH_SECONDS = 12 * 3600; // Cât în viitor căutăm o cursă (12h)
         private const int MAX_SCHEDULE_ALTERNATIVES = 5; // Câte plecări reale enumerăm (gen Google)
         private const int SECONDS_PER_DAY = 24 * 3600;
+        private const int MAX_WAIT_EN_ROUTE_SEC = 2 * 3600; // Peste atât, așteptarea pe drum nu e o variantă utilă
 
         private record GraphCacheEntry(TransportGraph Graph, List<RouteModel> AllRoutes, List<Station> AllStations);
 
@@ -1035,27 +1036,60 @@ namespace TursibBackend.Services
             var seen = new HashSet<string>();
             var cursor = fromSec;
             var limit = fromSec + MAX_SCHEDULE_SEARCH_SECONDS;
+            Journey? onlyWithLongWait = null;
 
-            while (journeys.Count < maxResults)
+            while (true)
             {
                 var journey = ComputeEarliestArrival(index, start, end, cursor);
                 // Sosirea cea mai devreme crește odată cu plecarea: după prima întârziere nu mai e nimic
                 if (journey == null || journey.ArriveSec > arriveBySec) break;
 
                 var firstBoard = journey.FirstBoardSec;
-                // Orarul zilei următoare contează doar în fereastra de căutare
-                if (firstBoard > SECONDS_PER_DAY && firstBoard > limit) break;
+                // Aceeași sosire sau mai devreme, plecând mai târziu: variantele de dinainte sunt inutile
+                var dominatesPrevious = journeys.Count > 0 && journey.ArriveSec <= journeys[^1].ArriveSec
+                    && firstBoard > journeys[^1].FirstBoardSec;
 
-                var signature = JourneySignature(journey);
-                if (seen.Add(signature))
-                    journeys.Add(journey);
+                if (!dominatesPrevious)
+                {
+                    if (journeys.Count >= maxResults) break;
+                    // Orarul zilei următoare contează doar în fereastra de căutare
+                    if (firstBoard > SECONDS_PER_DAY && firstBoard > limit) break;
+                }
+
+                if (seen.Add(JourneySignature(journey)))
+                {
+                    // Ex. urci seara și aștepți până dimineață prima legătură
+                    if (LongestWaitSec(journey) > MAX_WAIT_EN_ROUTE_SEC)
+                    {
+                        onlyWithLongWait ??= journey;
+                    }
+                    else
+                    {
+                        while (journeys.Count > 0 && journey.ArriveSec <= journeys[^1].ArriveSec
+                            && firstBoard > journeys[^1].FirstBoardSec)
+                            journeys.RemoveAt(journeys.Count - 1);
+                        journeys.Add(journey);
+                    }
+                }
 
                 if (firstBoard == int.MinValue) break; // doar mers pe jos: nu există "următoarea cursă"
                 if (firstBoard >= limit) break;
                 cursor = firstBoard + 1;                 // forțează cursa următoare
             }
 
+            // Dacă singura legătură cere o așteptare lungă, o arătăm totuși
+            if (journeys.Count == 0 && onlyWithLongWait != null)
+                journeys.Add(onlyWithLongWait);
+
             return journeys;
+        }
+
+        private static int LongestWaitSec(Journey journey)
+        {
+            var longest = 0;
+            for (var i = 1; i < journey.Legs.Count; i++)
+                longest = Math.Max(longest, journey.Legs[i].DepSec - journey.Legs[i - 1].ArrSec);
+            return longest;
         }
 
         /// <summary>
