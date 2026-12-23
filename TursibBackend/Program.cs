@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using TursibBackend.Data;
 using TursibBackend.Services;
+using TursibBackend.Services.Availability;
 using TursibBackend.Services.Events;
 using TursibBackend.Services.Observability;
 using TursibBackend.Hubs;
@@ -42,6 +43,13 @@ if (string.IsNullOrWhiteSpace(connectionString))
         "Connection string not configured. Set ConnectionStrings__DefaultConnection (env) or user-secrets.");
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure()));
+
+// Migrations and admin bootstrap, retried in the background while the database is unreachable.
+// Must stay the first hosted service: the others expect an up-to-date schema.
+builder.Services.Configure<DatabaseStartupOptions>(builder.Configuration.GetSection(DatabaseStartupOptions.Section));
+builder.Services.AddSingleton<DatabaseState>();
+builder.Services.AddSingleton<DatabaseInitializer>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DatabaseInitializer>());
 
 // Register Services
 builder.Services.AddScoped<JwtService>();
@@ -175,55 +183,27 @@ builder.Services.AddResponseCompression(options =>
 
 var app = builder.Build();
 
-// Apply pending migrations automatically
-using (var scope = app.Services.CreateScope())
+// Comenzi de întreținere din linia de comandă (aplică migrările, rulează și se opresc; fără bază
+// de date eșuează imediat):
+//   dotnet run -- copy-from-sqlite <cale TursibDb.db>
+//   dotnet run -- import-gtfs <folder GTFS>
+if (args.Length >= 2 && args[0] is "copy-from-sqlite" or "import-gtfs")
 {
+    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    // Migrations only apply to relational providers (tests use InMemory)
-    if (db.Database.IsRelational())
-        db.Database.Migrate();
+    db.Database.Migrate();
 
-    // Comenzi de întreținere din linia de comandă (rulează și se opresc):
-    //   dotnet run -- copy-from-sqlite <cale TursibDb.db>
-    //   dotnet run -- import-gtfs <folder GTFS>
-    if (args.Length >= 2 && args[0] is "copy-from-sqlite" or "import-gtfs")
+    if (args[0] == "copy-from-sqlite")
     {
-        if (args[0] == "copy-from-sqlite")
-        {
-            Console.WriteLine($"📦 Copying data from {args[1]} ...");
-            await DatabaseMaintenance.CopyFromSqliteAsync(db, args[1]);
-        }
-        else
-        {
-            await new TursibBackend.GTFSImporter(db, args[1]).ImportAllAsync();
-        }
-        Console.WriteLine("✅ Done.");
-        return;
+        Console.WriteLine($"📦 Copying data from {args[1]} ...");
+        await DatabaseMaintenance.CopyFromSqliteAsync(db, args[1]);
     }
-
-    // Bootstrap admin account from environment (only if no admin exists yet)
-    var adminUsername = Environment.GetEnvironmentVariable("ADMIN_USERNAME");
-    var adminPassword = Environment.GetEnvironmentVariable("ADMIN_PASSWORD");
-    if (!string.IsNullOrWhiteSpace(adminUsername) && !string.IsNullOrWhiteSpace(adminPassword)
-        && !db.Users.Any(u => u.Role == "Admin"))
+    else
     {
-        var existing = db.Users.FirstOrDefault(u => u.Username == adminUsername);
-        if (existing != null)
-        {
-            existing.Role = "Admin";
-            existing.PasswordHash = BCrypt.Net.BCrypt.HashPassword(adminPassword);
-        }
-        else
-        {
-            db.Users.Add(new TursibBackend.Models.User
-            {
-                Username = adminUsername,
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(adminPassword),
-                Role = "Admin"
-            });
-        }
-        db.SaveChanges();
+        await new TursibBackend.GTFSImporter(db, args[1]).ImportAllAsync();
     }
+    Console.WriteLine("✅ Done.");
+    return;
 }
 
 // Configure the HTTP request pipeline.
@@ -259,6 +239,9 @@ if (!app.Environment.IsDevelopment())
 
 // Rate Limiting
 app.UseRateLimiter();
+
+// 503 while the database is not usable (after CORS, so the browser can read the answer)
+app.UseMiddleware<DatabaseUnavailableMiddleware>();
 
 // Enable Authentication & Authorization
 app.UseAuthentication();

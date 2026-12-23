@@ -3,6 +3,8 @@ services:
     name: tursib-backend
     runtime: docker
     dockerfilePath: ./TursibBackend/Dockerfile
+    # Repository root: the backend references sibling projects. A service created by hand in the
+    # dashboard does not read this file, so set the same value there.
     dockerContext: .
     plan: free
     envVars:
@@ -22,7 +24,8 @@ services:
         sync: false
       - key: CORS_ALLOWED_ORIGINS
         sync: false
-    healthCheckPath: /api/routes
+    # Needs no database, so a paused database does not fail the deploy
+    healthCheckPath: /health/live
 
   - type: web
     name: tursib-bus-simulator

@@ -1,3 +1,4 @@
+using TursibBackend.Services.Availability;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -299,7 +300,7 @@ namespace TursibBackend.Controllers
 
                 return Ok(response);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!DatabaseErrors.IsUnavailable(ex))
             {
                 return StatusCode(500, new { message = "Failed to retrieve statistics. Please try again later." });
             }

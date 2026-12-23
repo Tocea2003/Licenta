@@ -169,7 +169,10 @@ Pe backend și pe ingestie, publice și fără limită de rată; etichetele metr
 |---|---|
 | `GET /metrics` | metrici Prometheus (contorul `Tursib`), cu valori 0 când pipeline-ul e oprit |
 | `GET /health/live` | procesul răspunde; nu verifică dependențe |
-| `GET /health/ready` | backend: 503 fără baza de date; consumatorul Kafka fără partiții apare `degraded`, dar cu 200 |
+| `GET /health/ready` | backend: 503 fără baza de date sau cu migrările neaplicate; consumatorul Kafka fără partiții apare `degraded`, dar cu 200 |
+
+Cât timp baza de date nu e disponibilă, rutele `/api` răspund **503** cu
+`{ "error": "database_unavailable", "message": "…" }` și antetul `Retry-After`.
 
 ## 6. GTFS-Realtime
 

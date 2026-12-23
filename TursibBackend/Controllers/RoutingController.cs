@@ -1,3 +1,4 @@
+using TursibBackend.Services.Availability;
 using Microsoft.AspNetCore.Mvc;
 using TursibBackend.Services;
 using static TursibBackend.Services.RouteCalculatorService;
@@ -42,7 +43,7 @@ namespace TursibBackend.Controllers
 
                 return Ok(route);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!DatabaseErrors.IsUnavailable(ex))
             {
                 _logger.LogError(ex, "Failed to calculate route from {Start} to {End}", request.StartStationId, request.EndStationId);
                 return StatusCode(500, new { message = "Failed to calculate route. Please try again later." });
@@ -69,7 +70,7 @@ namespace TursibBackend.Controllers
 
                 return Ok(routes);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!DatabaseErrors.IsUnavailable(ex))
             {
                 _logger.LogError(ex, "Failed to calculate alternative routes from {Start} to {End}", request.StartStationId, request.EndStationId);
                 return StatusCode(500, new { message = "Failed to calculate alternative routes. Please try again later." });
