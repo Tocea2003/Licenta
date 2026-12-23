@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import {
-  BarChart3, Bus, EllipsisVertical, Heart, History, Languages, LogIn, LogOut, Minus, Moon,
+  BarChart3, Bus, EllipsisVertical, Heart, History, LogIn, LogOut, Minus, Moon,
   Plus, Settings, ShieldCheck, Sun, Ticket
 } from 'lucide-vue-next'
 import LocationButton from '@/components/LocationButton.vue'
@@ -55,8 +55,20 @@ onUnmounted(() => {
 
 <template>
   <div class="map-controls" :class="{ 'map-controls--open': menuOpen }" role="group" :aria-label="t('mapControls')">
+    <div class="control-group control-group--zoom">
+      <button type="button" class="control-btn" :aria-label="t('mapZoomIn')" :title="t('mapZoomIn')" @click="emit('zoomIn')">
+        <Plus :size="20" aria-hidden="true" />
+      </button>
+      <button type="button" class="control-btn" :aria-label="t('mapZoomOut')" :title="t('mapZoomOut')" @click="emit('zoomOut')">
+        <Minus :size="20" aria-hidden="true" />
+      </button>
+    </div>
+
     <div class="control-group">
       <LocationButton @location-found="(lat: number, lon: number) => emit('locationFound', lat, lon)" />
+    </div>
+
+    <div class="control-group">
       <button
         type="button"
         class="control-btn"
@@ -70,19 +82,10 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <div class="control-group control-group--desktop">
-      <button type="button" class="control-btn" :aria-label="t('mapZoomIn')" :title="t('mapZoomIn')" @click="emit('zoomIn')">
-        <Plus :size="20" aria-hidden="true" />
-      </button>
-      <button type="button" class="control-btn" :aria-label="t('mapZoomOut')" :title="t('mapZoomOut')" @click="emit('zoomOut')">
-        <Minus :size="20" aria-hidden="true" />
-      </button>
-    </div>
-
     <div class="control-group">
       <button
         type="button"
-        class="control-btn control-btn--text control-btn--desktop"
+        class="control-btn control-btn--text"
         :aria-label="`${t('language')}: ${currentLanguage.toUpperCase()}`"
         :title="t('language')"
         @click="emit('toggleLanguage')"
@@ -91,7 +94,7 @@ onUnmounted(() => {
       </button>
       <button
         type="button"
-        class="control-btn control-btn--desktop"
+        class="control-btn"
         :aria-label="t('darkMode')"
         :aria-pressed="isDark"
         :title="t('darkMode')"
@@ -116,17 +119,6 @@ onUnmounted(() => {
 
         <transition name="menu">
           <div v-if="menuOpen" class="more-menu">
-            <button type="button" class="more-menu-item more-menu-item--mobile" @click="emit('toggleLanguage')">
-              <Languages :size="18" aria-hidden="true" />
-              <span>{{ t('language') }}</span>
-              <span class="more-menu-value">{{ currentLanguage.toUpperCase() }}</span>
-            </button>
-            <button type="button" class="more-menu-item more-menu-item--mobile" :aria-pressed="isDark" @click="emit('toggleDark')">
-              <Sun v-if="isDark" :size="18" aria-hidden="true" />
-              <Moon v-else :size="18" aria-hidden="true" />
-              <span>{{ t('darkMode') }}</span>
-            </button>
-            <div class="more-menu-divider more-menu-item--mobile"></div>
             <button type="button" class="more-menu-item" @click="choose('favorites')">
               <Heart :size="18" aria-hidden="true" /><span>{{ t('favorites') }}</span>
             </button>
@@ -162,12 +154,12 @@ onUnmounted(() => {
 <style scoped>
 .map-controls {
   position: fixed;
-  top: 16px;
-  right: 14px;
+  top: 20px;
+  right: 20px;
   z-index: 900;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* Meniul deschis trece peste panourile laterale */
@@ -178,12 +170,17 @@ onUnmounted(() => {
 .control-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--bg-primary);
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 2px 8px rgba(22, 24, 29, 0.12);
+}
+
+.control-group--zoom .control-btn:first-child {
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+.control-group--zoom .control-btn:last-child {
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 
 .control-btn,
@@ -306,28 +303,5 @@ onUnmounted(() => {
 .menu-leave-to {
   opacity: 0;
   transform: translateX(6px);
-}
-
-@media (min-width: 768px) {
-  .more-menu-item--mobile {
-    display: none;
-  }
-}
-
-@media (max-width: 767px) {
-  .map-controls {
-    right: 10px;
-  }
-
-  .more-menu {
-    top: 0;
-    bottom: auto;
-    max-height: calc(100dvh - 240px);
-  }
-
-  .control-group--desktop,
-  .control-btn--desktop {
-    display: none;
-  }
 }
 </style>
