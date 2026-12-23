@@ -21,16 +21,18 @@
 }
 
 .trip-panel__header {
+  position: relative;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
-  padding: 12px 8px 12px 16px;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 10px 8px 10px 16px;
+  border-bottom: 1px solid var(--border-primary);
 }
 
 .trip-panel__title {
   margin: 0;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: var(--fw-bold);
 }
 
@@ -53,7 +55,14 @@
   color: var(--text-primary);
 }
 
+.trip-panel__close:focus-visible,
+.trip-panel__toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+
 .trip-panel__body {
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 16px;
@@ -66,7 +75,11 @@
 .trip-summary {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--accent-primary-soft);
 }
 
 .trip-summary__times {
@@ -74,8 +87,9 @@
   align-items: baseline;
   gap: 8px;
   font-family: var(--font-display);
-  font-size: 26px;
-  font-weight: var(--fw-bold);
+  font-size: 28px;
+  font-weight: var(--fw-heavy);
+  line-height: 1.15;
   letter-spacing: -0.02em;
 }
 
@@ -205,40 +219,9 @@
   color: var(--text-secondary);
 }
 
-/* Schimbarea de autobuz: chip galben discret, pe șină */
-.trip-transfer {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  column-gap: 12px;
-  padding-bottom: 16px;
-}
-
-.trip-transfer__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  justify-self: start;
-  padding: 4px 10px;
-  border-radius: var(--radius-full);
-  background: var(--live-soft);
-  color: var(--live-ink);
-  font-size: 13px;
-  font-weight: var(--fw-bold);
-}
-
-.trip-transfer__dot {
-  justify-self: center;
-  align-self: center;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--live);
-  box-shadow: 0 0 0 3px var(--bg-primary);
-}
-
 .trip-panel__toggle {
   align-self: flex-start;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0;
   border: none;
   background: none;
@@ -260,6 +243,173 @@
   color: var(--text-secondary);
 }
 
+/* Antetul călătoriei: linii, direcție, durată și sosire */
+.trip-head {
+  gap: 12px;
+  padding-left: 16px;
+}
+
+.trip-head__lines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex-shrink: 0;
+  max-width: 96px;
+}
+
+.trip-head__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.trip-head__to {
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trip-head__when {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.trip-head__duration {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: var(--fw-bold);
+  line-height: 1.15;
+}
+
+.trip-head__arrival {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.trip-head .trip-panel__close {
+  margin-left: 0;
+}
+
+.trip-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* Șina cu stații: punctată pe jos, în culoarea liniei în autobuz */
+.stop-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+}
+
+.stop-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  column-gap: 14px;
+  min-height: 48px;
+}
+
+.stop-rail {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+  color: var(--text-secondary);
+}
+
+.stop-rail::after {
+  content: '';
+  position: absolute;
+  top: 22px;
+  bottom: -2px;
+  left: 7px;
+  width: 4px;
+  border-radius: 2px;
+}
+
+.stop-row--walk .stop-rail::after,
+.stop-row--alight .stop-rail::after,
+.stop-row--change .stop-rail::after {
+  background: repeating-linear-gradient(var(--text-tertiary) 0 3px, transparent 3px 8px);
+}
+
+.stop-row--board .stop-rail::after,
+.stop-row--ride .stop-rail::after {
+  background: var(--line);
+}
+
+.stop-row--ride .stop-rail::after {
+  top: -2px;
+}
+
+.stop-row--arrive .stop-rail::after {
+  display: none;
+}
+
+.stop-dot {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border-radius: 50%;
+}
+
+.stop-row--board .stop-dot {
+  background: var(--line);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--line) 22%, transparent);
+}
+
+.stop-row--alight .stop-dot {
+  border: 3px solid var(--line);
+  background: var(--bg-primary);
+}
+
+.stop-row--ride .stop-dot,
+.stop-row--change .stop-dot {
+  display: none;
+}
+
+.stop-row--arrive .stop-rail {
+  color: var(--text-primary);
+}
+
+.stop-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-bottom: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.stop-sub {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.stop-time {
+  font-size: 13px;
+  font-weight: var(--fw-bold);
+  padding-top: 2px;
+}
+
+.trip-change {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: var(--bg-tertiary);
+  font-size: 13px;
+  font-weight: var(--fw-bold);
+}
+
 @media (max-width: 767px) {
   .trip-panel {
     top: auto;
@@ -268,7 +418,24 @@
     bottom: var(--nav-height);
     width: auto;
     max-width: none;
-    max-height: 60dvh;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    max-height: 65dvh;
+    border-radius: 22px 22px 0 0;
+  }
+
+  /* Mâner de foaie */
+  .trip-panel__header {
+    padding-top: 18px;
+  }
+
+  .trip-panel__header::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 40px;
+    height: 5px;
+    margin-left: -20px;
+    border-radius: 3px;
+    background: var(--border-secondary);
   }
 }

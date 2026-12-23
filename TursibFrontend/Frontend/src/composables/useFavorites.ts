@@ -38,6 +38,9 @@ favoritesApi.interceptors.request.use(
 
 // State global pentru favorites
 const favorites = ref<FavoriteLocation[]>([])
+const isLoading = ref(false)
+/** Eroarea ultimei încărcări (ca pagina să nu arate „nicio locație” când API-ul e căzut). */
+const loadError = ref<unknown>(null)
 let isInitialized = false
 
 // Verifică dacă utilizatorul este autentificat
@@ -93,6 +96,8 @@ const isAuthenticated = () => {
 
 // Încarcă favorites din backend
 const loadFavorites = async () => {
+  loadError.value = null
+
   // Nu face nimic dacă nu e autentificat
   if (!isAuthenticated()) {
     favorites.value = []
@@ -100,6 +105,7 @@ const loadFavorites = async () => {
     return
   }
   
+  isLoading.value = true
   try {
     const response = await favoritesApi.get('/Favorites')
     favorites.value = response.data
@@ -113,6 +119,9 @@ const loadFavorites = async () => {
     }
     console.error('❌ Error loading favorites:', error.message || 'Unknown error')
     favorites.value = []
+    loadError.value = error
+  } finally {
+    isLoading.value = false
   }
 }
 
@@ -293,6 +302,8 @@ export const useFavorites = () => {
   
   return {
     favorites: computed(() => favorites.value),
+    isLoading: computed(() => isLoading.value),
+    loadError: computed(() => loadError.value),
     homeFavorite,
     workFavorite,
     customFavorites,

@@ -1,77 +1,110 @@
 <template>
-  <div class="favorites-page">
-    <header>
-      <h1 class="page-title">{{ t('favLocationsTitle') }}</h1>
-      <p class="page-subtitle">{{ t('favLocationsSubtitle') }}</p>
-    </header>
+  <div class="pg-body">
+    <PageHeader :title="t('favorites')" :subtitle="t('favLocationsSubtitle')" />
 
-    <p v-if="notificationMessage" class="feedback" :class="notificationMessageType" role="status">
-      {{ notificationMessage }}
-    </p>
+    <p
+      v-if="notificationMessage"
+      class="pg-notice"
+      :class="`pg-notice--${notificationMessageType}`"
+      :role="notificationMessageType === 'error' ? 'alert' : 'status'"
+    >{{ notificationMessage }}</p>
 
-    <div class="quick-add">
-      <button v-if="!homeFavorite" type="button" class="quick-btn" @click="openAddDialog('home')">
-        <Home :size="18" aria-hidden="true" />{{ t('addHome') }}
-      </button>
-      <button v-if="!workFavorite" type="button" class="quick-btn" @click="openAddDialog('work')">
-        <Briefcase :size="18" aria-hidden="true" />{{ t('addWork') }}
-      </button>
-      <button type="button" class="quick-btn quick-btn--primary" @click="openAddDialog('custom')">
-        <Plus :size="18" aria-hidden="true" />{{ t('addNewLocation') }}
-      </button>
-    </div>
+    <PageState
+      v-if="!signedIn"
+      :icon="LogIn"
+      :title="t('pageFavSignInTitle')"
+      :message="t('pageFavSignInMessage')"
+    >
+      <RouterLink to="/login" class="btn btn-primary">{{ t('loginButton') }}</RouterLink>
+      <RouterLink to="/signup" class="btn btn-secondary">{{ t('createAccount') }}</RouterLink>
+    </PageState>
 
-    <ul v-if="orderedFavorites.length > 0" class="favorites-list">
-      <li v-for="favorite in orderedFavorites" :key="favorite.id" class="favorite-item">
-        <button type="button" class="favorite-main" @click="navigateToFavorite(favorite)">
-          <span class="favorite-icon" :class="`is-${favorite.type}`">
-            <component :is="favoriteIconComponent(favorite.icon, favorite.type)" :size="20" aria-hidden="true" />
-          </span>
-          <span class="favorite-info">
-            <span class="favorite-name">{{ favorite.name }}</span>
-            <span class="favorite-address">{{ favorite.address }}</span>
-          </span>
+    <PageSkeleton v-else-if="isLoading" :rows="[64, 64, 64]" />
+
+    <PageState
+      v-else-if="loadError"
+      variant="error"
+      :icon="WifiOff"
+      :title="t('pageFavErrorTitle')"
+      :message="t(apiErrorMessageKey(loadError) ?? 'pageErrGeneric')"
+      retry
+      @retry="refreshFavorites"
+    />
+
+    <template v-else>
+      <ul v-if="orderedFavorites.length > 0" class="favorites-list">
+        <li v-for="favorite in orderedFavorites" :key="favorite.id" class="favorite-item pg-card">
+          <button type="button" class="favorite-main" @click="navigateToFavorite(favorite)">
+            <span class="favorite-icon" :class="`is-${favorite.type}`">
+              <component :is="favoriteIconComponent(favorite.icon, favorite.type)" :size="20" aria-hidden="true" />
+            </span>
+            <span class="favorite-info">
+              <span class="favorite-name">{{ favorite.name }}</span>
+              <span class="favorite-address">{{ favorite.address }}</span>
+            </span>
+            <MapIcon :size="18" class="favorite-go" aria-hidden="true" />
+          </button>
+          <div class="favorite-actions">
+            <button
+              type="button"
+              class="action-btn"
+              :disabled="notifyingFavoriteId === favorite.id"
+              :title="t('enableAlertsForStation')"
+              :aria-label="`${t('stnAlerts')}: ${favorite.name}`"
+              @click="enableNotificationsForFavorite(favorite)"
+            >
+              <Bell :size="16" aria-hidden="true" />{{ t('stnAlerts') }}
+            </button>
+            <button type="button" class="action-btn" :aria-label="`${t('editLocation')}: ${favorite.name}`" @click="editFavorite(favorite)">
+              <Pencil :size="16" aria-hidden="true" />{{ t('stnEdit') }}
+            </button>
+            <button type="button" class="action-btn action-btn--danger" :aria-label="`${t('delete')}: ${favorite.name}`" @click="confirmDelete(favorite)">
+              <Trash2 :size="16" aria-hidden="true" />{{ t('delete') }}
+            </button>
+          </div>
+        </li>
+      </ul>
+
+      <PageState v-else :icon="MapPin" :title="t('noSavedLocations')" :message="t('addFrequentLocations')" />
+
+      <div class="quick-add">
+        <button v-if="!homeFavorite" type="button" class="quick-tile" @click="openAddDialog('home')">
+          <Home :size="20" aria-hidden="true" />{{ t('addHome') }}
         </button>
-        <div class="favorite-actions">
-          <button
-            type="button"
-            class="icon-btn"
-            :disabled="notifyingFavoriteId === favorite.id"
-            :title="t('enableAlertsForStation')"
-            :aria-label="`${t('enableAlertsForStation')}: ${favorite.name}`"
-            @click="enableNotificationsForFavorite(favorite)"
-          >
-            <Bell :size="18" aria-hidden="true" />
-          </button>
-          <button type="button" class="icon-btn" :aria-label="`${t('editLocation')}: ${favorite.name}`" @click="editFavorite(favorite)">
-            <Pencil :size="18" aria-hidden="true" />
-          </button>
-          <button type="button" class="icon-btn icon-btn--danger" :aria-label="`${t('delete')}: ${favorite.name}`" @click="confirmDelete(favorite)">
-            <Trash2 :size="18" aria-hidden="true" />
-          </button>
-        </div>
-      </li>
-    </ul>
-
-    <div v-else class="empty-state">
-      <MapPin :size="36" class="empty-icon" aria-hidden="true" />
-      <h2>{{ t('noSavedLocations') }}</h2>
-      <p>{{ t('addFrequentLocations') }}</p>
-    </div>
+        <button v-if="!workFavorite" type="button" class="quick-tile" @click="openAddDialog('work')">
+          <Briefcase :size="20" aria-hidden="true" />{{ t('addWork') }}
+        </button>
+        <button type="button" class="btn btn-lg pg-btn-ink quick-new" @click="openAddDialog('custom')">
+          <Plus :size="18" aria-hidden="true" />{{ t('addNewLocation') }}
+        </button>
+      </div>
+    </template>
 
     <!-- Adaugă / editează -->
-    <div v-if="showDialog" class="dialog-overlay" @click="closeDialog">
+    <div v-if="showDialog" class="dialog-overlay" @click="closeDialog" @keydown.esc.prevent="closeDialog">
       <div class="dialog" role="dialog" aria-modal="true" :aria-label="editingFavorite ? t('editLocation') : t('addLocation')" @click.stop>
         <h2 class="dialog-title">{{ editingFavorite ? t('editLocation') : t('addLocation') }}</h2>
 
         <label class="field">
           <span class="field-label">{{ t('locationName') }}</span>
-          <input v-model="form.name" type="text" class="input" :placeholder="`${t('homeName')}, ${t('workName')}…`" maxlength="50" />
+          <input
+            ref="nameInput"
+            v-model="form.name"
+            type="text"
+            class="input"
+            :class="{ 'has-error': nameError }"
+            :placeholder="`${t('homeName')}, ${t('workName')}…`"
+            maxlength="50"
+            :aria-invalid="nameError ? 'true' : undefined"
+            @blur="nameTouched = true"
+          />
+          <span v-if="nameError" class="pg-field-error">{{ nameError }}</span>
         </label>
 
         <div class="field">
           <label class="field-label" for="fav-address">{{ t('locationAddress') }}</label>
-          <input id="fav-address" v-model="form.address" type="text" class="input" :placeholder="t('geoSearchPlaceholder')" @input="searchAddress" autocomplete="off" />
+          <input id="fav-address" v-model="form.address" type="text" class="input" :placeholder="t('geoSearchPlaceholder')" @input="searchAddress" autocomplete="off" aria-describedby="fav-address-hint" />
+          <span id="fav-address-hint" role="status" :class="addressStatus === 'error' ? 'pg-field-error' : 'pg-field-hint'">{{ addressHint }}</span>
           <div v-if="addressSuggestions.length > 0" class="suggestions">
             <button
               v-for="suggestion in addressSuggestions"
@@ -105,9 +138,11 @@
           </div>
         </div>
 
+        <p v-if="saveError" class="pg-notice pg-notice--error" role="alert">{{ saveError }}</p>
+
         <div class="dialog-actions">
           <button type="button" class="btn btn-secondary" @click="closeDialog">{{ t('cancel') }}</button>
-          <button type="button" class="btn btn-primary" :disabled="!canSave" @click="saveFavorite">
+          <button type="button" class="btn btn-primary" :disabled="!canSave || saving" @click="saveFavorite">
             {{ editingFavorite ? t('save') : t('add') }}
           </button>
         </div>
@@ -117,13 +152,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, nextTick, watch } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import { useFavorites, type FavoriteLocation } from '@/composables/useFavorites'
 import { useLanguage } from '@/composables/useLanguage'
 import apiService from '@/services/apiService'
 import { enableNotifications } from '@/composables/useNotifications'
-import { Bell, Briefcase, Home, MapPin, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { Bell, Briefcase, Home, LogIn, Map as MapIcon, MapPin, Pencil, Plus, Trash2, WifiOff } from 'lucide-vue-next'
+import PageHeader from '@/components/page/PageHeader.vue'
+import PageSkeleton from '@/components/page/PageSkeleton.vue'
+import PageState from '@/components/page/PageState.vue'
+import { apiErrorMessageKey } from '@/utils/apiErrors'
 import { FAVORITE_ICONS, favoriteIconComponent, favoriteIconKey } from '@/utils/favoriteIcons'
 
 const router = useRouter()
@@ -147,8 +186,16 @@ const {
   customFavorites,
   addFavorite,
   removeFavorite,
-  updateFavorite
+  updateFavorite,
+  isLoading,
+  loadError,
+  refreshFavorites
 } = useFavorites()
+
+// Favoritele sunt legate de cont: fără token, butoanele de adăugare nu ar face nimic
+const hasToken = () => Boolean(localStorage.getItem('token'))
+const signedIn = ref(hasToken())
+watch(isLoading, () => { signedIn.value = hasToken() })
 
 const showDialog = ref(false)
 const editingFavorite = ref<FavoriteLocation | null>(null)
@@ -166,6 +213,29 @@ const form = ref({
 })
 
 const addressSuggestions = ref<any[]>([])
+const addressStatus = ref<'idle' | 'searching' | 'none' | 'error'>('idle')
+const nameInput = ref<HTMLInputElement | null>(null)
+const nameTouched = ref(false)
+const saving = ref(false)
+const saveError = ref('')
+
+const nameError = computed(() => nameTouched.value && !form.value.name.trim() ? t('pageFavNameRequired') : '')
+
+const addressHint = computed(() => {
+  if (addressStatus.value === 'searching') return t('searching')
+  if (addressStatus.value === 'none') return t('geoSearchNoResult')
+  if (addressStatus.value === 'error') return t('pageFavSearchError')
+  return form.value.lat !== 0 ? '' : t('pageFavPickAddress')
+})
+
+const resetDialogState = () => {
+  if (searchTimeout) clearTimeout(searchTimeout)
+  addressSuggestions.value = []
+  addressStatus.value = 'idle'
+  nameTouched.value = false
+  saveError.value = ''
+  nextTick(() => nameInput.value?.focus())
+}
 let searchTimeout: number | null = null
 
 // Acasă, serviciu, apoi restul, în ordinea adăugării
@@ -193,6 +263,7 @@ const openAddDialog = (type: 'home' | 'work' | 'custom') => {
     icon: type === 'home' ? 'home' : type === 'work' ? 'work' : 'pin'
   }
   showDialog.value = true
+  resetDialogState()
 }
 
 const editFavorite = (favorite: FavoriteLocation) => {
@@ -206,6 +277,7 @@ const editFavorite = (favorite: FavoriteLocation) => {
     icon: favorite.icon
   }
   showDialog.value = true
+  resetDialogState()
 }
 
 const closeDialog = () => {
@@ -216,13 +288,19 @@ const closeDialog = () => {
 
 const searchAddress = () => {
   if (searchTimeout) clearTimeout(searchTimeout)
-  
+
+  // Text nou înseamnă alt loc: coordonatele vechi nu mai sunt valabile
+  form.value.lat = 0
+  form.value.lon = 0
+
   const query = form.value.address.trim()
   if (query.length < 3) {
     addressSuggestions.value = []
+    addressStatus.value = 'idle'
     return
   }
-  
+
+  addressStatus.value = 'searching'
   searchTimeout = setTimeout(async () => {
     try {
       const response = await fetch(
@@ -235,9 +313,11 @@ const searchAddress = () => {
       )
       const data = await response.json()
       addressSuggestions.value = data
+      addressStatus.value = data.length > 0 ? 'idle' : 'none'
     } catch (error) {
       console.error('❌ Error searching address:', error)
       addressSuggestions.value = []
+      addressStatus.value = 'error'
     }
   }, 300)
 }
@@ -247,38 +327,34 @@ const selectAddress = (suggestion: any) => {
   form.value.lat = parseFloat(suggestion.lat)
   form.value.lon = parseFloat(suggestion.lon)
   addressSuggestions.value = []
+  addressStatus.value = 'idle'
 }
 
 const saveFavorite = async () => {
-  if (!canSave.value) return
-  
-  if (editingFavorite.value) {
-    // Update existing
-    await updateFavorite(editingFavorite.value.id, {
-      name: form.value.name,
-      address: form.value.address,
-      lat: form.value.lat,
-      lon: form.value.lon,
-      icon: form.value.icon
-    })
-  } else {
-    // Add new
-    await addFavorite({
-      name: form.value.name,
-      address: form.value.address,
-      lat: form.value.lat,
-      lon: form.value.lon,
-      type: form.value.type,
-      icon: form.value.icon
-    })
+  if (!canSave.value || saving.value) return
+  saving.value = true
+  saveError.value = ''
+
+  const changes = {
+    name: form.value.name,
+    address: form.value.address,
+    lat: form.value.lat,
+    lon: form.value.lon,
+    icon: form.value.icon
   }
-  
-  closeDialog()
+  const saved = editingFavorite.value
+    ? await updateFavorite(editingFavorite.value.id, changes)
+    : await addFavorite({ ...changes, type: form.value.type })
+
+  saving.value = false
+  if (saved) closeDialog()
+  else saveError.value = t('pageFavSaveError')
 }
 
 const confirmDelete = async (favorite: FavoriteLocation) => {
   if (confirm(t('deleteLocationConfirm', 'Delete location?', { name: favorite.name }))) {
-    await removeFavorite(favorite.id)
+    const removed = await removeFavorite(favorite.id)
+    if (!removed) setNotificationFeedback(t('pageFavDeleteError'), 'error')
   }
 }
 
@@ -359,62 +435,45 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
 </script>
 
 <style scoped>
-.favorites-page {
+.quick-add {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.quick-tile {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px 16px 32px;
-}
-
-.page-subtitle {
-  margin-top: 4px;
-}
-
-.feedback {
-  margin: 0;
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: var(--fw-semibold);
-}
-
-.feedback.success { background: var(--color-success-soft); color: var(--color-success); }
-.feedback.error { background: var(--color-danger-soft); color: var(--color-danger); }
-
-.quick-add {
-  display: flex;
-  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 8px;
-}
-
-.quick-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-full);
+  padding: 14px;
+  border: 1px dashed var(--border-secondary);
+  border-radius: var(--radius-lg);
   background: var(--bg-primary);
   color: var(--text-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: var(--fw-bold);
+  text-align: left;
   cursor: pointer;
 }
 
-.quick-btn:hover {
+/* Când rămâne o singură casetă (Casă sau Serviciu), ocupă tot rândul */
+.quick-tile:first-child:nth-last-child(2) {
+  grid-column: 1 / -1;
+}
+
+.quick-tile:hover {
   background: var(--bg-tertiary);
 }
 
-.quick-btn--primary {
-  background: var(--accent-primary);
-  border-color: var(--accent-primary);
-  color: var(--text-on-accent);
+.quick-tile:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
 }
 
-.quick-btn--primary:hover {
-  background: var(--accent-primary-hover);
+.quick-new {
+  grid-column: 1 / -1;
 }
 
 .favorites-list {
@@ -423,28 +482,17 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.favorite-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 6px 6px 8px;
-  border-radius: var(--radius-lg);
-  background: var(--bg-primary);
+  gap: 10px;
 }
 
 .favorite-main {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
-  padding: 4px;
+  min-height: 68px;
+  padding: 12px 14px;
   border: none;
-  border-radius: var(--radius-md);
   background: none;
   color: var(--text-primary);
   font: inherit;
@@ -456,16 +504,17 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
   text-decoration: underline;
 }
 
-.favorite-main:focus-visible {
+.favorite-main:focus-visible,
+.action-btn:focus-visible {
   outline: none;
-  box-shadow: var(--ring-focus);
+  box-shadow: inset var(--ring-focus);
 }
 
 .favorite-icon {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  border-radius: var(--radius-md);
+  border-radius: 12px;
   background: var(--bg-tertiary);
   color: var(--text-primary);
   display: flex;
@@ -480,13 +529,14 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
 }
 
 .favorite-info {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
 .favorite-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: var(--fw-bold);
 }
 
@@ -498,60 +548,46 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
   text-overflow: ellipsis;
 }
 
-.favorite-actions {
-  display: flex;
-  gap: 2px;
+.favorite-go {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
 }
 
-.icon-btn {
-  width: 40px;
-  height: 40px;
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  display: flex;
+/* Acțiunile stau sub linia punctată, ca pe un talon */
+.favorite-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px dashed var(--border-primary);
+}
+
+.action-btn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: var(--fw-bold);
   cursor: pointer;
 }
 
-.icon-btn:hover:not(:disabled) {
+.action-btn:hover:not(:disabled) {
   background: var(--bg-tertiary);
   color: var(--text-primary);
 }
 
-.icon-btn--danger:hover:not(:disabled) {
+.action-btn--danger:hover:not(:disabled) {
   background: var(--color-danger-soft);
   color: var(--color-danger);
 }
 
-.icon-btn:disabled {
+.action-btn:disabled {
   opacity: 0.5;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 40px 16px;
-  text-align: center;
-  color: var(--text-secondary);
-}
-
-.empty-state h2 {
-  margin: 0;
-  font-size: 18px;
-  color: var(--text-primary);
-}
-
-.empty-state p {
-  margin: 0;
-}
-
-.empty-icon {
-  color: var(--text-tertiary);
 }
 
 /* Dialog */
@@ -639,13 +675,13 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
 
 .icon-picker {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
   gap: 6px;
 }
 
 .icon-option {
   aspect-ratio: 1;
-  min-height: 40px;
+  min-height: 44px;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--bg-primary);

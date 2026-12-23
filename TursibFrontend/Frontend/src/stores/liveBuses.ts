@@ -12,7 +12,7 @@ import {
 } from 'firebase/database'
 import type { HubConnection } from '@microsoft/signalr'
 import type { BusLocation } from '@/types/bus'
-import { dropStaleBuses, parseBusLocations } from '@/utils/liveBuses'
+import { dropStaleBuses, parseBusLocations, timestampToMs } from '@/utils/liveBuses'
 import { liveHubUrl, signalrEnabled, type LiveSource } from '@/utils/liveSource'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5022/api'
@@ -40,6 +40,8 @@ export const useLiveBusesStore = defineStore('liveBuses', () => {
   const lastUpdate = ref<number | null>(null)
   /** de unde vin pozițiile acum */
   const source = ref<LiveSource | null>(null)
+  /** timestamp-ul celei mai noi poziții primite (ms), chiar dacă e prea veche ca să fie afișată */
+  const latestPositionAt = ref<number | null>(null)
 
   let subscribers = 0
   let staleTimer: ReturnType<typeof setInterval> | null = null
@@ -62,6 +64,13 @@ export const useLiveBusesStore = defineStore('liveBuses', () => {
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let retryDelay = SIGNALR_RETRY_INITIAL_MS
 
+  function noteLatest(list: Iterable<BusLocation>) {
+    for (const bus of list) {
+      const ms = timestampToMs(bus.timestamp)
+      if (ms !== null && ms > (latestPositionAt.value ?? 0)) latestPositionAt.value = ms
+    }
+  }
+
   /** Lista curentă din Firebase, fără pozițiile vechi. */
   function freshFirebaseBuses(): BusLocation[] {
     return dropStaleBuses([...firebaseBuses.values()])
@@ -69,6 +78,7 @@ export const useLiveBusesStore = defineStore('liveBuses', () => {
 
   function publishFirebase() {
     if (hubActive || !firebaseUnsubscribers) return
+    noteLatest(firebaseBuses.values())
     buses.value = freshFirebaseBuses()
     source.value = 'firebase'
     connected.value = true
@@ -151,6 +161,7 @@ export const useLiveBusesStore = defineStore('liveBuses', () => {
     const parsed = parseBusLocations(hubPositions)
     if (parsed.length === 0 && !hubActive) return
     hubActive = true
+    noteLatest(parsed)
     buses.value = parsed
     source.value = 'signalr'
     connected.value = true
@@ -268,7 +279,8 @@ export const useLiveBusesStore = defineStore('liveBuses', () => {
     void connection?.stop()
     connected.value = false
     source.value = null
+    latestPositionAt.value = null
   }
 
-  return { buses, connected, error, lastUpdate, source, subscribe, unsubscribe: unsubscribeOne }
+  return { buses, connected, error, lastUpdate, latestPositionAt, source, subscribe, unsubscribe: unsubscribeOne }
 })

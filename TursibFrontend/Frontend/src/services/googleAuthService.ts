@@ -47,15 +47,18 @@ class GoogleAuthService {
       })
 
       if (!response.ok) {
-        const error = await response.json()
-        console.error('Backend auth failed:', error)
+        console.error('Backend auth failed:', response.status)
+        // Problemele de server ajung la interfață; un cod respins rămâne `null`
+        if (response.status >= 500 || response.status === 429) {
+          throw Object.assign(new Error('Google auth unavailable'), { response: { status: response.status } })
+        }
         return null
       }
 
       return await response.json()
     } catch (error) {
       console.error('Error exchanging code:', error)
-      return null
+      throw error
     }
   }
 }

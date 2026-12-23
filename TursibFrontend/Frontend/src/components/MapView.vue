@@ -1,22 +1,29 @@
 <template>
 
-  <div class="map-container">
+  <div class="map-container" :class="nearbySheetVisible ? `map-container--sheet-${sheetSnap === 'collapsed' ? 'collapsed' : 'half'}` : ''">
     <!-- Buton pentru ascunderea/afișarea sidebar-ului -->
-    <button 
-      @click="showSidebar = !showSidebar; emit('sidebarToggle', showSidebar)" 
+    <!-- Pe telefon planificatorul se deschide din bara de jos și din căutare -->
+    <button
+      v-if="!isPhone"
+      type="button"
+      @click="showSidebar = !showSidebar; emit('sidebarToggle', showSidebar)"
       class="sidebar-toggle-btn"
       :title="showSidebar ? t('hideSidebar') : t('showSidebar')"
+      :aria-label="showSidebar ? t('hideSidebar') : t('showSidebar')"
+      :aria-expanded="showSidebar"
     >
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path v-if="showSidebar" d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path v-else d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
+      <PanelLeftClose v-if="showSidebar" :size="20" aria-hidden="true" />
+      <PanelLeftOpen v-else :size="20" aria-hidden="true" />
     </button>
-    
+
     <!-- Enhanced Search pentru stații și adrese -->
     <EnhancedSearch
-      v-if="isMobile || (showSidebar && !(showDirections || showMultimodal || showTransfer))"
+      v-if="isPhone || (showSidebar && !(showDirections || showMultimodal || showTransfer))"
       :stations="allStations"
+      :phone="isPhone"
+      :placeholder="isPhone ? t('homeSearchPlaceholder') : ''"
+      :show-plan-link="isPhone"
+      @plan-requested="emit('openPlanner')"
       :user-location="userLocation"
       :trip-mode="tripMode"
       :directions-active="showDirections || showMultimodal || showTransfer"
@@ -26,84 +33,62 @@
       @walking-directions-requested="handleWalkingDirectionsRequested"
       @multimodal-route-requested="handleMultimodalRouteRequested"
       @route-search-requested="handleRouteSearchRequested"
-    />
-    
-    <!-- Butoane principale dreapta sus -->
-    <div
-      class="top-right-buttons"
-      :class="{ 'top-right-buttons--docked': showNearbyStations }"
     >
-      <!-- Butoane principale (mereu vizibile) -->
-      <button @click="toggleLanguage" class="action-btn language-btn" :title="t('language')">
-        {{ currentLanguage.toUpperCase() }}
-      </button>
+      <template v-if="isPhone" #trailing>
+        <AccountButton
+          :username="currentUser?.username ?? ''"
+          :is-authenticated="isAuthenticated"
+          :is-admin="isAdmin"
+          :is-dark="isDarkMode"
+          @menu="handleMenuAction"
+          @toggle-language="toggleLanguage"
+          @toggle-dark="toggleDarkMode"
+        />
+      </template>
+    </EnhancedSearch>
 
-      <button @click="toggleDarkMode" class="action-btn" :title="t('darkMode')">
-        <svg v-if="!isDarkMode" width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <circle cx="12" cy="12" r="5" stroke="currentColor" stroke-width="2"/>
-          <path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        </svg>
-      </button>
+    <LineFilterChips
+      v-if="nearbySheetVisible"
+      :model-value="lineFilter"
+      @update:model-value="selectLineFilter"
+    />
 
-      <button @click="showAllBuses = !showAllBuses" class="action-btn" :class="{ active: showAllBuses }" :title="showAllBuses ? t('showLimitedBuses') : t('showAllBusesLabel')">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        </svg>
-      </button>
+    <NearbySheet
+      v-if="nearbySheetVisible"
+      v-model:snap="sheetSnap"
+      :stations="allStations"
+      :stations-status="stationsStatus"
+      :user-location="userLocation"
+      :map-center="viewCenter"
+      :locating="locating"
+      :location-problem="locationProblem"
+      :filter="lineFilter"
+      :favorite-state="favoriteState"
+      :favorite-route-ids="favoriteRouteIds"
+      :route-colors="routeColors"
+      :route-numbers="routeNumbers"
+      :live="hasLivePositions"
+      @request-location="locate"
+      @location-found="handleLocationFound"
+      @retry-stations="emit('retryStations')"
+      @retry-favorites="retryFavoriteLines"
+      @sign-in="router.push('/login')"
+    />
 
-      <LocationButton @location-found="handleLocationFound" />
-
-      <!-- Meniu expandabil pentru butoane secundare -->
-      <button @click="showMoreMenu = !showMoreMenu" class="action-btn more-btn" :title="t('more')">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <circle cx="12" cy="5" r="1.5" fill="currentColor"/>
-          <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
-          <circle cx="12" cy="19" r="1.5" fill="currentColor"/>
-        </svg>
-      </button>
-
-      <!-- Dropdown meniu secundar -->
-      <transition name="fade">
-        <div v-if="showMoreMenu" class="more-menu" @click="showMoreMenu = false">
-          <button @click="goToFavorites" class="more-menu-item">
-            <Heart class="more-menu-icon" :size="18" aria-hidden="true" />
-            <span>{{ t('favorites') }}</span>
-          </button>
-          <button v-if="isAuthenticated" @click="goToTickets" class="more-menu-item">
-            <Ticket class="more-menu-icon" :size="18" aria-hidden="true" />
-            <span>{{ t('tickets') }}</span>
-          </button>
-          <button @click="goToStatistics" class="more-menu-item">
-            <BarChart3 class="more-menu-icon" :size="18" aria-hidden="true" />
-            <span>{{ t('statistics') }}</span>
-          </button>
-          <button @click="goToSettings" class="more-menu-item">
-            <Settings class="more-menu-icon" :size="18" aria-hidden="true" />
-            <span>{{ t('settings') }}</span>
-          </button>
-          <button @click="showTripHistory = !showTripHistory" class="more-menu-item">
-            <History class="more-menu-icon" :size="18" aria-hidden="true" />
-            <span>{{ t('tripHistory') }}</span>
-          </button>
-          <div class="more-menu-divider"></div>
-          <button v-if="isAdmin" @click="goToAdmin" class="more-menu-item">
-            <ShieldCheck class="more-menu-icon" :size="18" aria-hidden="true" />
-            <span>{{ t('adminPanel') }}</span>
-          </button>
-          <button v-if="!isAuthenticated" @click="router.push('/login')" class="more-menu-item">
-            <LogIn class="more-menu-icon" :size="18" aria-hidden="true" />
-            <span>{{ t('loginButton') }}</span>
-          </button>
-          <button v-else @click="handleLogout" class="more-menu-item more-menu-item--danger">
-            <LogOut class="more-menu-icon" :size="18" aria-hidden="true" />
-            <span>{{ t('logout') }}</span>
-          </button>
-        </div>
-      </transition>
-    </div>
+    <MapControls
+      v-if="!isPhone"
+      :show-all-buses="showAllBuses"
+      :is-dark="isDarkMode"
+      :is-authenticated="isAuthenticated"
+      :is-admin="isAdmin"
+      @location-found="handleLocationFound"
+      @toggle-buses="showAllBuses = !showAllBuses"
+      @toggle-language="toggleLanguage"
+      @toggle-dark="toggleDarkMode"
+      @zoom-in="map?.leafletObject?.zoomIn()"
+      @zoom-out="map?.leafletObject?.zoomOut()"
+      @menu="handleMenuAction"
+    />
 
     <!-- Toast Notifications -->
     <transition name="toast">
@@ -112,22 +97,18 @@
       </div>
     </transition>
 
-    <!-- Buton închidere vizualizare traseu -->
-    <transition name="fade">
-      <button
-        v-if="routePath.length > 0 && !showMultimodal && !showTransfer"
-        @click="closeRouteView"
-        class="close-route-btn"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-          <path d="M18 6L6 18M6 6l12 12"/>
-        </svg>
-        {{ t('closeRoute') }}
-      </button>
-    </transition>
-
-    <div class="map-aura"></div>
-
+    <MapStatusDock
+      :status="liveStatus"
+      :title="statusText.title"
+      :detail="statusText.detail"
+      :api-state="apiState"
+      :needs-reload="needsReload"
+      :route="shownRoute"
+      :compact="showDirections || showMultimodal || showTransfer"
+      @close-route="closeRouteView"
+      @retry="checkApi"
+      @reload="reloadPage"
+    />
 
     <div
       v-if="notificationFeedback"
@@ -229,6 +210,7 @@
       :active-notification-station-id="getNotificationSettings().enabled ? getNotificationSettings().stationId : null"
       :active-notification-route-id="getNotificationSettings().enabled ? getNotificationSettings().routeId : null"
       :get-station-e-t-as="getStationETAs"
+      :live-available="hasLivePositions"
       @close="showNearbyStations = false"
       @toggleNotification="handleNotificationToggle"
     />
@@ -272,7 +254,7 @@
         v-if="userLocation"
         :lat-lng="[userLocation.lat, userLocation.lon]"
       >
-        <l-icon :icon-size="[22, 22]" :icon-anchor="[11, 11]" class-name="map-divicon">
+        <l-icon :icon-size="[18, 18]" :icon-anchor="[9, 9]" class-name="map-divicon">
           <div class="user-dot"></div>
         </l-icon>
         <l-popup>
@@ -357,18 +339,34 @@
         </l-popup>
       </l-marker>
 
-      <!-- Markere pentru stații selectate (când e ales un traseu) - DOAR ICOANE SIMPLE -->
+      <!-- Stațiile traseului ales, cu sosirile live în popup -->
       <template v-if="stations && stations.length > 0">
         <l-marker
-          v-for="station in stations"
+          v-for="(station, index) in stations"
           :key="`route-${station.id}`"
           :lat-lng="[station.latitude, station.longitude]"
+          :options="{ title: station.name }"
+          @popupopen="openStopId = station.id"
+          @popupclose="openStopId = null"
         >
           <l-icon
-            :icon-size="[32, 32]"
-            :icon-anchor="[16, 32]"
-            icon-url="/bus-station.png"
-          />
+            :icon-size="index === 0 || index === stations.length - 1 ? [24, 24] : [18, 18]"
+            :icon-anchor="index === 0 || index === stations.length - 1 ? [12, 12] : [9, 9]"
+            class-name="map-divicon"
+          >
+            <div
+              class="route-stop"
+              :class="{ 'route-stop--terminus': index === 0 || index === stations.length - 1 }"
+              :style="{ '--line': effectiveRouteColor }"
+            ></div>
+          </l-icon>
+          <l-popup :options="popupOptions">
+            <StopPopup
+              :name="station.name"
+              :arrivals="openStopId === station.id ? openStopArrivals : []"
+              :live="hasLivePositions"
+            />
+          </l-popup>
         </l-marker>
       </template>
 
@@ -385,7 +383,7 @@
         v-if="routePath.length > 0 && !showMultimodal"
         ref="routePolylineRef"
         :lat-lngs="routePath"
-        :color="routeColor"
+        :color="effectiveRouteColor"
         :weight="5"
         :opacity="1"
       />
@@ -653,17 +651,28 @@
 
 <script setup lang="ts">
 
-import { ref, computed, onMounted, onActivated, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onActivated, onUnmounted, watch, nextTick, toRef } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 
 import { LMap, LTileLayer, LMarker, LPopup, LPolyline, LIcon } from '@vue-leaflet/vue-leaflet'
 
 import L from 'leaflet'
-import { Heart, Ticket, BarChart3, Settings, History, ShieldCheck, LogIn, LogOut, MapPin, Navigation, Star, X } from 'lucide-vue-next'
+import { MapPin, Navigation, PanelLeftClose, PanelLeftOpen, Star, X } from 'lucide-vue-next'
 
 import 'leaflet-polylinedecorator'
 
-import LocationButton from './LocationButton.vue'
+import MapControls, { type MapMenuAction } from './map/MapControls.vue'
+import MapStatusDock from './map/MapStatusDock.vue'
+import StopPopup from './map/StopPopup.vue'
+import AccountButton from './map/AccountButton.vue'
+import LineFilterChips from './map/LineFilterChips.vue'
+import NearbySheet from './map/NearbySheet.vue'
+import { useMediaQuery, PHONE_QUERY } from '@/composables/useMediaQuery'
+import { useHomeLocation } from '@/composables/useHomeLocation'
+import { useFavoriteLines } from '@/composables/useFavoriteLines'
+import { filterBuses, type LineFilter } from '@/utils/busFilter'
+import { OUT_OF_NETWORK_M } from '@/utils/nearby'
+import { SHEET_COLLAPSED_PX, SHEET_HALF_PX, type SheetSnap } from '@/utils/sheetSnap'
 import EnhancedSearch from './EnhancedSearch.vue'
 import WalkingDirections from './WalkingDirections.vue'
 import MultimodalDirections from './MultimodalDirections.vue'
@@ -681,12 +690,16 @@ import { useLanguage } from '@/composables/useLanguage'
 import { reverseGeocode } from '@/services/geocodingService'
 import { useFavorites } from '@/composables/useFavorites'
 import type { BusLocation, StationEta } from '@/types/bus'
-import { computeStationEtas, selectVisibleBuses } from '@/utils/liveBuses'
+import { computeStationEtas, isStaleBus, selectVisibleBuses, timestampToMs } from '@/utils/liveBuses'
+import { busPopupHtml, escapeHtml, formatEta, occupancyLevel, upcomingStops } from '@/utils/busPopup'
+import { busCountKey, DELAYED_AFTER_SECONDS, deriveLiveStatus, formatAge } from '@/utils/mapStatus'
+import { useApiHealth } from '@/composables/useApiHealth'
 import { useLiveBusesStore } from '@/stores/liveBuses'
 import { throttle } from '@/utils/throttle'
 import { haversineKm, findNearestStation, trimShapeToStations } from '@/utils/geo'
 import { fetchOsrmRoute } from '@/services/osrmService'
 import { buildBusSegmentPath, buildWalkingPath } from '@/services/tripGeometry'
+import '@/assets/map-leaflet.css'
 
 const router = useRouter()
 
@@ -722,7 +735,6 @@ const goToAdmin = () => {
 // User authentication state
 const isAuthenticated = ref(false)
 const currentUser = ref<{ username: string; role: string } | null>(null)
-const showUserMenu = ref(false)
 
 // Check if user is admin
 const isAdmin = computed(() => {
@@ -740,7 +752,20 @@ const handleLogout = () => {
   authService.logout()
   isAuthenticated.value = false
   currentUser.value = null
-  showUserMenu.value = false
+}
+
+const handleMenuAction = (action: MapMenuAction) => {
+  const actions: Record<MapMenuAction, () => void> = {
+    favorites: goToFavorites,
+    tickets: goToTickets,
+    statistics: goToStatistics,
+    settings: goToSettings,
+    history: () => { showTripHistory.value = !showTripHistory.value },
+    admin: goToAdmin,
+    login: () => { router.push('/login') },
+    logout: handleLogout
+  }
+  actions[action]()
 }
 
 // Notifications
@@ -822,6 +847,8 @@ interface Props {
 
   tripPlan?: PlanResult | null
 
+  stationsStatus?: 'loading' | 'ready' | 'error'
+
 }
 
 
@@ -836,7 +863,9 @@ const props = withDefaults(defineProps<Props>(), {
 
   selectedRouteId: null,
 
-  tripPlan: null
+  tripPlan: null,
+
+  stationsStatus: 'ready'
 
 })
 
@@ -846,6 +875,8 @@ const emit = defineEmits<{
   sidebarToggle: [visible: boolean]
   pinSetOrigin: [location: { lat: number; lon: number; name: string }]
   pinSetDestination: [location: { lat: number; lon: number; name: string }]
+  openPlanner: []
+  retryStations: []
 }>()
 
 // State pentru a verifica dacă componenta este gata
@@ -923,8 +954,6 @@ const selectedAlternative = ref<any | null>(null)
 // State pentru istoric călătorii
 const showTripHistory = ref(false)
 
-// State pentru meniu expandabil
-const showMoreMenu = ref(false)
 const showAllBuses = ref(false)
 
 // Toast notifications
@@ -939,23 +968,13 @@ const showToast = (message: string, type: 'success' | 'error' | 'info' = 'succes
   toastTimeout = setTimeout(() => { toastMessage.value = '' }, 3000)
 }
 
-// Close route view — reset route path and show buses again
+// Închide traseul afișat: linia, stațiile și estomparea celorlalte autobuze
 const closeRouteView = () => {
   routePath.value = []
+  if (props.selectedRouteId != null) emit('routeSelected', 0, [])
 }
-
-// Close more menu when clicking outside
-const handleGlobalClick = (e: MouseEvent) => {
-  const target = e.target as HTMLElement
-  if (!target.closest('.more-btn') && !target.closest('.more-menu')) {
-    showMoreMenu.value = false
-  }
-}
-onMounted(() => document.addEventListener('click', handleGlobalClick))
-onUnmounted(() => document.removeEventListener('click', handleGlobalClick))
 
 // State pentru afișarea/ascunderea sidebar-ului
-const isMobile = ref(window.innerWidth < 768)
 const showSidebar = ref(window.innerWidth >= 768)
 const tripMode = ref(false)
 
@@ -1073,14 +1092,62 @@ const liveBusesStore = useLiveBusesStore()
 onMounted(() => liveBusesStore.subscribe())
 onUnmounted(() => liveBusesStore.unsubscribe())
 
-// Autobuzele afișate pe hartă: în raza utilizatorului, cele de pe ruta selectată mereu incluse.
-const liveBuses = computed(() =>
-  selectVisibleBuses(liveBusesStore.buses, {
-    userLocation: userLocation.value,
-    selectedRouteId: props.selectedRouteId ?? null,
-    showAll: showAllBuses.value,
-  })
+// ========================
+// ECRANUL PRINCIPAL PE TELEFON: filtre, panoul „Lângă tine”, locația
+// ========================
+const isPhone = useMediaQuery(PHONE_QUERY)
+const lineFilter = ref<LineFilter>('all')
+const sheetSnap = ref<SheetSnap>('half')
+
+/** Bara de jos și zona de sus (căutare + filtre) care acoperă harta pe telefon. */
+const PHONE_NAV_PX = 76
+const PHONE_TOP_PX = 126
+
+/** Centrul porțiunii de hartă rămase vizibile. */
+const viewCenter = ref({ lat: 45.797, lon: 24.1523 })
+
+// Panourile de călătorie au nevoie de tot ecranul
+const nearbySheetVisible = computed(() =>
+  isPhone.value && !showDirections.value && !showMultimodal.value && !showTransfer.value &&
+  !showAlternatives.value && !showTripHistory.value && !showNearbyStations.value
 )
+
+const favoritesFilterActive = computed(() => isPhone.value && lineFilter.value === 'favorites')
+const {
+  state: favoriteState,
+  filterIds: favoriteRouteIds,
+  retry: retryFavoriteLines
+} = useFavoriteLines(favoritesFilterActive, toRef(() => props.allStations), isAuthenticated)
+
+const selectLineFilter = (filter: LineFilter) => {
+  lineFilter.value = filter
+  // Explicația unui filtru gol stă în panou, deci îl deschidem dacă e strâns
+  if (filter === 'favorites' && sheetSnap.value === 'collapsed') sheetSnap.value = 'half'
+}
+
+const userIsNearNetwork = computed(() => {
+  const user = userLocation.value
+  return !!user && props.allStations.some(
+    station => haversineKm(user.lat, user.lon, station.latitude, station.longitude) * 1000 <= OUT_OF_NETWORK_M
+  )
+})
+
+// Autobuzele afișate pe hartă: în raza utilizatorului, cele de pe ruta selectată mereu incluse.
+// Pe telefon „Toate liniile” chiar le arată pe toate, iar celelalte filtre restrâng.
+const liveBuses = computed(() => {
+  const selectedRouteId = props.selectedRouteId ?? null
+  const visible = selectVisibleBuses(liveBusesStore.buses, {
+    userLocation: isPhone.value ? null : userLocation.value,
+    selectedRouteId,
+    showAll: isPhone.value || showAllBuses.value,
+  })
+  if (!isPhone.value) return visible
+  return filterBuses(visible, lineFilter.value, {
+    favoriteRouteIds: favoriteRouteIds.value,
+    center: userIsNearNetwork.value ? userLocation.value : viewCenter.value,
+    selectedRouteId,
+  })
+})
 
 // ========================
 // AUTOBUZE LIVE — markeri imperativi Leaflet
@@ -1095,14 +1162,14 @@ let busLayerAdded = false
 // altfel setIcon ar înlocui elementul DOM și ar întrerupe animația de deplasare.
 const busIconSignatures = new Map<string, string>()
 
-function busIcon(bus: BusLocation, state: 'normal' | 'highlighted' | 'dimmed', color: string): L.DivIcon {
+function busIcon(bus: BusLocation, state: 'normal' | 'highlighted' | 'dimmed', color: string, delayed: boolean): L.DivIcon {
   const label = bus.routeNumber || String(bus.routeId)
   const heading = typeof bus.heading === 'number' ? Math.round(bus.heading / 10) * 10 : null
   const arrow = heading === null ? '' :
     `<svg class="bus-pin__arrow" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${heading}deg)"><path d="M12 3l7 18-7-4-7 4z"/></svg>`
   return L.divIcon({
-    className: `bus-marker-animated bus-marker--${state}`,
-    html: `<div class="bus-pin" style="--line:${color}">${arrow}<span>${label}</span></div>`,
+    className: `bus-marker-animated bus-marker--${state}${delayed ? ' bus-marker--delayed' : ''}`,
+    html: `<div class="bus-pin" style="--line:${color}">${arrow}<span>${escapeHtml(label)}</span></div>`,
     iconSize: [0, 0],
     iconAnchor: [0, 0]
   })
@@ -1125,13 +1192,15 @@ function renderBusMarkers(buses: BusLocation[]) {
     const isOnSelectedRoute = activeRouteId != null && bus.routeId === activeRouteId
     const state = isOnSelectedRoute ? 'highlighted' : activeRouteId != null ? 'dimmed' : 'normal'
     const busColor = routeColors.value[bus.routeId] || '#5f6672'
-    const signature = `${state}|${busColor}|${bus.routeNumber}|${typeof bus.heading === 'number' ? Math.round(bus.heading / 10) : '-'}`
+    const delayed = isStaleBus(bus, now.value, DELAYED_AFTER_SECONDS)
+    busById.set(bus.id, bus)
+    const signature = `${state}|${busColor}|${bus.routeNumber}|${delayed}|${typeof bus.heading === 'number' ? Math.round(bus.heading / 10) : '-'}`
     const existing = busMarkerInstances.get(bus.id)
 
     if (existing) {
       existing.setLatLng([bus.latitude, bus.longitude])
       if (busIconSignatures.get(bus.id) !== signature) {
-        existing.setIcon(busIcon(bus, state, busColor))
+        existing.setIcon(busIcon(bus, state, busColor, delayed))
         existing.setZIndexOffset(isOnSelectedRoute ? 1000 : 0)
         busIconSignatures.set(bus.id, signature)
       }
@@ -1139,12 +1208,13 @@ function renderBusMarkers(buses: BusLocation[]) {
       if (popup?.isOpen()) popup.setContent(buildBusPopupHTML(bus))
     } else {
       const marker = L.marker([bus.latitude, bus.longitude], {
-        icon: busIcon(bus, state, busColor),
+        icon: busIcon(bus, state, busColor, delayed),
         zIndexOffset: isOnSelectedRoute ? 1000 : 0,
         keyboard: true,
         title: `${t('busLine')} ${bus.routeNumber || bus.routeId}`
       })
-      marker.bindPopup(buildBusPopupHTML(bus))
+      marker.bindPopup(buildBusPopupHTML(bus), { ...popupOptions, offset: [0, -12] })
+      trackBusPopup(marker, bus.id)
       marker.addTo(busLayerGroup)
       busMarkerInstances.set(bus.id, marker)
       busIconSignatures.set(bus.id, signature)
@@ -1156,6 +1226,7 @@ function renderBusMarkers(buses: BusLocation[]) {
       marker.remove()
       busMarkerInstances.delete(id)
       busIconSignatures.delete(id)
+      busById.delete(id)
     }
   }
 }
@@ -1181,52 +1252,91 @@ watch([showMultimodal, showTransfer, showAlternatives], ([multi, transfer, alter
   }
 })
 
-// Generează HTML-ul popup-ului pentru un autobuz
+// Popup-urile nu trebuie să intre sub bara de căutare sau sub coloana de butoane
+const popupOptions: L.PopupOptions = {
+  minWidth: 220,
+  maxWidth: 280,
+  // pe telefon sus sunt și chip-urile de filtrare
+  autoPanPaddingTopLeft: [16, window.innerWidth < 768 ? 130 : 84],
+  autoPanPaddingBottomRight: [72, 96]
+}
+
+const busById = new Map<string, BusLocation>()
+const routeStops = new Map<number, Station[]>()
+
+/** Stațiile liniei, pentru „ce urmează” din popup. Un eșec se reîncearcă la următoarea deschidere. */
+const loadRouteStops = async (routeId: number) => {
+  if (routeStops.has(routeId)) return
+  try {
+    routeStops.set(routeId, await apiService.getRouteStations(routeId))
+  } catch {
+    // fără lista de stații popup-ul arată doar următoarea stație
+  }
+}
+
+function trackBusPopup(marker: L.Marker, id: string) {
+  marker.on('popupopen', async () => {
+    const popup = marker.getPopup()
+    const bus = busById.get(id)
+    if (!popup || !bus) return
+    // După prima poziționare nu mai mutăm harta la fiecare actualizare a autobuzului
+    popup.options.autoPan = false
+    popup.setContent(buildBusPopupHTML(bus))
+    await loadRouteStops(bus.routeId)
+    const latest = busById.get(id)
+    if (latest && popup.isOpen()) popup.setContent(buildBusPopupHTML(latest))
+  })
+  marker.on('popupclose', () => {
+    const popup = marker.getPopup()
+    if (popup) popup.options.autoPan = true
+  })
+}
+
 const getStatusLabel = (status: string | undefined): string => {
   switch (status) {
     case 'at_station': return t('atStation')
     case 'approaching': return t('approachingStation')
     case 'departing': return t('departingStation')
-    case 'in_transit': return t('inTransit')
     default: return t('inTransit')
   }
 }
 
-const formatEta = (seconds: number | undefined): string => {
-  if (!seconds || seconds <= 0) return ''
-  if (seconds < 60) return `< 1 min`
-  const mins = Math.round(seconds / 60)
-  return `~${mins} min`
-}
-
-const escapeHtml = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
+const OCCUPANCY_KEYS = {
+  unknown: 'mapOccupancyUnknown',
+  low: 'mapOccupancyLow',
+  medium: 'mapOccupancyMedium',
+  high: 'mapOccupancyHigh'
+} as const
 
 const buildBusPopupHTML = (bus: BusLocation): string => {
-  const color = getBusColor(bus.routeId)
-  const occupancy = Math.round(bus.occupancy ?? 0)
-  const statusClass = bus.status === 'at_station' ? 'is-ok' : bus.status === 'approaching' ? 'is-live' : ''
-  const etaStr = formatEta(bus.nextStationEta)
-  const nextStation = bus.nextStationName
-    ? `<div class="bus-popup__next">${escapeHtml(t('nextStation'))}: <strong>${escapeHtml(bus.nextStationName)}</strong>${etaStr ? ` <span>${etaStr}</span>` : ''}</div>`
-    : ''
+  // „Apoi” doar pentru fluxul Firebase (simulatorul parcurge lista de stații a liniei în ordine)
+  const stops = liveBusesStore.source === 'firebase' ? routeStops.get(bus.routeId) ?? [] : []
+  const { names, destination } = upcomingStops(stops, bus.nextStationId, bus.directionId)
+  const level = occupancyLevel(bus.occupancy)
+  const seenAt = timestampToMs(bus.timestamp)
 
-  return `<div class="bus-popup">
-    <div class="bus-popup__head">
-      <span class="line-pill" style="background:${color}">${escapeHtml(bus.routeNumber || bus.routeId)}</span>
-      <span class="bus-popup__name">${escapeHtml(bus.routeName || '')}</span>
-    </div>
-    <div class="bus-popup__tags">
-      <span class="bus-popup__tag ${statusClass}">${escapeHtml(getStatusLabel(bus.status))}</span>
-      <span class="bus-popup__tag">${escapeHtml(bus.directionId === 1 ? t('returnDirection') : t('forwardDirection'))}</span>
-      <span class="bus-popup__tag">${(bus.speed ?? 0).toFixed(0)} km/h</span>
-    </div>
-    ${nextStation}
-    <div class="bus-popup__occupancy ${getOccupancyClass(bus.occupancy)}">
-      <span>${escapeHtml(getOccupancyLabel(bus.occupancy))}</span>
-      <div class="bus-popup__bar"><div style="width:${occupancy}%"></div></div>
-    </div>
-  </div>`
+  return busPopupHtml({
+    color: getBusColor(bus.routeId),
+    line: bus.routeNumber || String(bus.routeId),
+    routeName: bus.routeName || '',
+    directionLabel: destination
+      ? t('mapTowards', '', { name: destination })
+      : bus.directionId === 1 ? t('returnDirection') : t('forwardDirection'),
+    nextLabel: t('mapUpcoming'),
+    nextName: bus.nextStationName,
+    eta: formatEta(bus.nextStationEta),
+    upcoming: names,
+    statusLabel: getStatusLabel(bus.status),
+    statusTone: bus.status === 'at_station' ? 'ok' : bus.status === 'approaching' ? 'live' : 'neutral',
+    speedLabel: `${(bus.speed ?? 0).toFixed(0)} km/h`,
+    occupancyLabel: `${t('mapOccupancy')}: ${t(OCCUPANCY_KEYS[level])}`,
+    occupancyLevel: level,
+    occupancy: bus.occupancy ?? null,
+    updatedLabel: seenAt === null
+      ? undefined
+      : t('mapUpdated', '', { age: formatAge(now.value - seenAt, currentLanguage.value) }),
+    delayed: isStaleBus(bus, now.value, DELAYED_AFTER_SECONDS)
+  })
 }
 
 // Cleanup la unmount
@@ -1252,6 +1362,9 @@ const onMapReady = (mapInstance: any) => {
     pendingMapCenter.value = null
   }
 
+  mapInstance.on('moveend', updateViewCenter)
+  updateViewCenter()
+
   mapInstance.on('click', async (e: any) => {
     const { lat, lng } = e.latlng
     isPinLoading.value = true
@@ -1272,56 +1385,145 @@ const zoom = ref(13)
 // Mapare culori pentru fiecare traseu (încărcat dinamic din API)
 const routeColors = ref<Record<number, string>>({})
 
-// Încarcă culorile traseelor la montare cu cache în localStorage
-onMounted(async () => {
+// Numerele liniilor, pentru eticheta traseului afișat
+const routeNumbers = ref<Record<number, string>>({})
+
+// Culorile din cache apar imediat; răspunsul API le actualizează
+try {
+  const cachedColors = localStorage.getItem('routeColors.v2')
+  if (cachedColors) routeColors.value = JSON.parse(cachedColors)
+} catch {
+  // cache stricat: așteptăm API-ul
+}
+
+// Același apel verifică și dacă serverul răspunde
+const { state: apiState, hadFailure: apiHadFailure, check: checkApi } = useApiHealth(async () => {
+  const routes = await apiService.getRoutes()
+  const colors: Record<number, string> = {}
+  const numbers: Record<number, string> = {}
+  for (const route of routes) {
+    if (route.color) colors[route.id] = route.color
+    numbers[route.id] = route.routeNumber
+  }
+  routeColors.value = colors
+  routeNumbers.value = numbers
+  localStorage.setItem('routeColors.v2', JSON.stringify(colors))
+})
+
+// Stațiile vin din HomeView; dacă au eșuat cât serverul era oprit, doar o reîncărcare le aduce
+const needsReload = computed(() =>
+  apiState.value === 'ok' && apiHadFailure.value && (props.allStations?.length ?? 0) === 0
+)
+const reloadPage = () => window.location.reload()
+
+onMounted(() => {
   delete (L.Icon.Default.prototype as any)._getIconUrl
   L.Icon.Default.mergeOptions({
     iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
     iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
     shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
   })
-  
-  // Încarcă culorile traseelor din cache sau API
-  const loadRouteColors = async () => {
-    try {
-      // Încearcă să încărci din localStorage
-      const cachedColors = localStorage.getItem('routeColors.v2')
-      const cachedTimestamp = localStorage.getItem('routeColors.v2.timestamp')
-      
-      // Cache valid 24 ore
-      if (cachedColors && cachedTimestamp && Date.now() - parseInt(cachedTimestamp) < 86400000) {
-        routeColors.value = JSON.parse(cachedColors)
-        return
-      }
-      
-      // Încarcă din API
-      const routes = await apiService.getRoutes()
-      const colors: Record<number, string> = {}
-      
-      for (let i = 0; i < routes.length; i++) {
-        const route = routes[i]
-        if (route && route.id && (route as any).color) {
-          colors[route.id] = (route as any).color
-        }
-      }
-      
-      routeColors.value = colors
-      
-      // Salvează în cache
-      localStorage.setItem('routeColors.v2', JSON.stringify(colors))
-      localStorage.setItem('routeColors.v2.timestamp', Date.now().toString())
-      
-    } catch {
-    }
-  }
-  
-  // Încarcă culorile async
-  loadRouteColors()
-  
+
+  void checkApi()
+
   // Hartă ready imediat
   setTimeout(() => {
     isReady.value = true
   }, 50)
+})
+
+// ========================
+// STAREA DATELOR LIVE
+// ========================
+const now = ref(Date.now())
+const online = ref(navigator.onLine)
+/** după câteva secunde fără date încetăm să spunem „se conectează” */
+const liveSettled = ref(false)
+let clockTimer: ReturnType<typeof setInterval> | null = null
+let settleTimer: ReturnType<typeof setTimeout> | null = null
+
+const updateOnline = () => {
+  online.value = navigator.onLine
+  if (online.value && apiState.value === 'down') void checkApi()
+}
+
+onMounted(() => {
+  clockTimer = setInterval(() => { now.value = Date.now() }, 5000)
+  settleTimer = setTimeout(() => { liveSettled.value = true }, 6000)
+  window.addEventListener('online', updateOnline)
+  window.addEventListener('offline', updateOnline)
+})
+onUnmounted(() => {
+  if (clockTimer) clearInterval(clockTimer)
+  if (settleTimer) clearTimeout(settleTimer)
+  window.removeEventListener('online', updateOnline)
+  window.removeEventListener('offline', updateOnline)
+})
+
+const liveStatus = computed(() => deriveLiveStatus({
+  online: online.value,
+  connected: liveBusesStore.connected,
+  busCount: liveBusesStore.buses.length,
+  newestAt: liveBusesStore.latestPositionAt,
+  // `now` bate la 5 s; o poziție mai nouă decât el nu trebuie să pară din viitor
+  now: Math.max(now.value, liveBusesStore.latestPositionAt ?? 0),
+  settled: liveSettled.value
+}))
+
+const hasLivePositions = computed(() => liveStatus.value === 'live' || liveStatus.value === 'delayed')
+
+const busCountText = (count: number) =>
+  t(busCountKey(count, currentLanguage.value), '', { count })
+
+const statusText = computed((): { title: string; detail: string } => {
+  const latest = liveBusesStore.latestPositionAt
+  const lastSeen = latest === null
+    ? ''
+    : t('mapLastPosition', '', { age: formatAge(now.value - latest, currentLanguage.value) })
+
+  switch (liveStatus.value) {
+    case 'live':
+    case 'delayed': {
+      const routeId = props.selectedRouteId
+      let detail = busCountText(liveBusesStore.buses.length)
+      const updated = latest === null
+        ? ''
+        : t('mapUpdated', '', { age: formatAge(now.value - latest, currentLanguage.value) })
+      if (routeId != null) {
+        const line = routeNumbers.value[routeId] ?? String(routeId)
+        const onLine = liveBusesStore.buses.filter(bus => bus.routeId === routeId).length
+        detail = onLine > 0
+          ? t('mapOnLine', '', { line, buses: busCountText(onLine) })
+          : t('mapNoneOnLine', '', { line })
+      }
+      return liveStatus.value === 'live'
+        ? { title: t('mapStatusLive'), detail: [updated, detail].filter(Boolean).join(' · ') }
+        : { title: t('mapStatusDelayed'), detail: lastSeen }
+    }
+    case 'stale': return { title: t('mapStatusStale'), detail: lastSeen }
+    case 'empty': return { title: t('mapStatusEmpty'), detail: t('mapStatusEmptyDetail') }
+    case 'offline': return { title: t('mapStatusOffline'), detail: t('mapStatusOfflineDetail') }
+    case 'disconnected': return { title: t('mapStatusDisconnected'), detail: t('mapStatusDisconnectedDetail') }
+    default: return { title: t('mapStatusConnecting'), detail: '' }
+  }
+})
+
+// Vârsta pozițiilor se schimbă și fără evenimente noi: actualizăm markerii și popup-ul deschis
+watch(now, () => renderBusMarkers(liveBuses.value))
+watch(routeColors, () => renderBusMarkers(liveBuses.value))
+
+// Traseul ales folosește culoarea reală a liniei, ca eticheta și autobuzele
+const effectiveRouteColor = computed(() =>
+  (props.selectedRouteId != null && routeColors.value[props.selectedRouteId]) || props.routeColor || '#2547c9'
+)
+
+const shownRoute = computed(() => {
+  if (routePath.value.length === 0 || showMultimodal.value || showTransfer.value) return null
+  const id = props.selectedRouteId
+  return {
+    label: id == null ? t('mapRoute') : routeNumbers.value[id] ?? String(id),
+    color: effectiveRouteColor.value
+  }
 })
 
 // Watch pentru monitorizarea autobuzelor și trimiterea notificărilor.
@@ -1330,7 +1532,7 @@ onMounted(async () => {
 let cachedMonitoredStation: Station | null = null
 let cachedMonitoredStationId: number | null = null
 
-const checkArrivalNotifications = throttle((buses: typeof liveBuses.value) => {
+const checkArrivalNotifications = throttle((buses: BusLocation[]) => {
   const notificationSettings = getNotificationSettings()
   
   if (!notificationSettings.enabled || !notificationSettings.stationId) {
@@ -1362,7 +1564,8 @@ const checkArrivalNotifications = throttle((buses: typeof liveBuses.value) => {
   }
 }, 3000)
 
-watch(liveBuses, buses => checkArrivalNotifications(buses), { deep: false })
+// Alertele urmăresc toate autobuzele, nu doar cele lăsate de filtrele hărții
+watch(() => liveBusesStore.buses, buses => checkArrivalNotifications(buses))
 onUnmounted(() => checkArrivalNotifications.cancel())
 
 // Funcție pentru a obține culoarea unui autobuz în funcție de routeId
@@ -1374,7 +1577,8 @@ const getBusColor = (routeId: number): string => {
 
 const mapOptions = {
 
-  zoomControl: true,
+  // butoanele de zoom sunt în coloana de comenzi (MapControls)
+  zoomControl: false,
 
   attributionControl: true
 
@@ -1471,7 +1675,7 @@ watch(routePath, async () => {
 
           stroke: true, 
 
-          color: props.routeColor,
+          color: effectiveRouteColor.value,
 
           weight: 3,
 
@@ -1523,19 +1727,42 @@ watch(routePath, async () => {
 
 
 
+// ---- Harta vizibilă pe telefon e între filtre și panoul de jos ----
+function updateViewCenter() {
+  const leaflet = map.value?.leafletObject
+  if (!leaflet) return
+  const size = leaflet.getSize()
+  const offset = isPhone.value ? (PHONE_NAV_PX + SHEET_HALF_PX - PHONE_TOP_PX) / 2 : 0
+  const point = leaflet.containerPointToLatLng([size.x / 2, size.y / 2 - offset])
+  viewCenter.value = { lat: point.lat, lon: point.lng }
+}
+
+/** Centrul de cerut hărții ca punctul să apară deasupra panoului, nu sub el. */
+function aboveSheet(lat: number, lon: number, atZoom: number): [number, number] {
+  const leaflet = map.value?.leafletObject
+  if (!leaflet || !nearbySheetVisible.value) return [lat, lon]
+  const covered = sheetSnap.value === 'collapsed' ? SHEET_COLLAPSED_PX : SHEET_HALF_PX
+  const point = leaflet.project([lat, lon], atZoom)
+  point.y += (PHONE_NAV_PX + covered - PHONE_TOP_PX) / 2
+  const target = leaflet.unproject(point, atZoom)
+  return [target.lat, target.lng]
+}
+
 // Metodă pentru a centra harta pe o anumită locație
 
 const centerMap = (lat: number, lon: number, newZoom: number = 15) => {
 
-  center.value = [lat, lon]
+  const target = aboveSheet(lat, lon, newZoom)
+
+  center.value = target
 
   zoom.value = newZoom
 
-  pendingMapCenter.value = [lat, lon]
+  pendingMapCenter.value = target
   pendingMapZoom.value = newZoom
 
   if (map.value?.leafletObject) {
-    map.value.leafletObject.setView([lat, lon], newZoom, { animate: true })
+    map.value.leafletObject.setView(target, newZoom, { animate: true })
     pendingMapCenter.value = null
   }
 
@@ -1569,7 +1796,7 @@ const pinAddFavorite = async () => {
     lat: pinnedLocation.value.lat,
     lon: pinnedLocation.value.lon,
     type: 'custom',
-    icon: '📍'
+    icon: 'pin'
   })
   if (result) {
     showToast(t('addedToFavorites'), 'success')
@@ -1584,22 +1811,39 @@ const pinClose = () => {
 // Handler pentru locația găsită de LocationButton
 const handleLocationFound = (lat: number, lon: number) => {
   userLocation.value = { lat, lon }
-  centerMap(lat, lon, 18)
+  // Pe telefon stațiile apropiate sunt deja în panoul de jos, deci rămânem puțin mai depărtați
+  const locationZoom = isPhone.value ? 16 : 18
+  centerMap(lat, lon, locationZoom)
 
   // Reaplică centrul după ce markerul și layout-ul sunt actualizate.
   nextTick(() => {
     window.setTimeout(() => {
-      centerMap(lat, lon, 18)
+      centerMap(lat, lon, locationZoom)
     }, 200)
   })
 
   // Activează automat panelul cu stații apropiate
-  showNearbyStations.value = true
+  if (!isPhone.value) showNearbyStations.value = true
 }
+
+/** O locație aflată fără să fie cerută mută harta doar dacă nu strică ce privește utilizatorul. */
+const applySilentLocation = (lat: number, lon: number) => {
+  userLocation.value = { lat, lon }
+  const inSibiu = haversineKm(lat, lon, 45.797, 24.1523) < 15
+  const busy = pinnedLocation.value || selectedAddress.value || props.selectedRouteId != null || props.tripPlan
+  if (inSibiu && !busy) centerMap(lat, lon, 16)
+}
+
+const { locating, problem: locationProblem, locate, locateIfAllowed } =
+  useHomeLocation(handleLocationFound, applySilentLocation)
+onMounted(() => {
+  if (isPhone.value) void locateIfAllowed()
+})
 
 // Handler pentru stația selectată din EnhancedSearch
 const handleStationSelected = (station: Station) => {
   pinnedLocation.value = null
+  sheetSnap.value = 'collapsed'
   centerMap(station.latitude, station.longitude, 16)
 }
 
@@ -1612,11 +1856,13 @@ const handleStationNotificationRequested = async (station: Station) => {
 // Handler pentru adresa selectată
 const handleAddressSelected = (location: { lat: number; lon: number; name: string }) => {
   selectedAddress.value = location
+  sheetSnap.value = 'collapsed'
   pinnedLocation.value = null
   centerMap(location.lat, location.lon, 15)
 }
 
 const showAddressLocation = (location: { lat: number; lon: number; name: string }) => {
+  sheetSnap.value = 'collapsed'
   pinnedLocation.value = { lat: location.lat, lon: location.lon, name: location.name }
   centerMap(location.lat, location.lon, 17)
 }
@@ -2088,8 +2334,8 @@ const handleAlternativeRouteSelected = async (route: any) => {
       const finalSegment = segment3 || segment2
 
       transferData.value = {
-        startName: 'Locația ta',
-        endName: 'Destinația',
+        startName: t('yourLocation'),
+        endName: t('theDestination'),
         boardingStation: segment1.startStation,
         transferStation: firstTransferStation,
         transferStation2: secondTransferStation,
@@ -2168,7 +2414,7 @@ const handleMultimodalRouteRequested = async (
   if (directWalkDistanceKm < 3 || directWalkTimeMin <= fastestBusTime) {
     const walkOption = {
       routeId: 'walk-only',
-      routeNumber: '🚶',
+      routeNumber: '',
       routeType: 'walk-only',
       totalDuration: directWalkTimeMin,
       routeRank: 0,
@@ -2233,7 +2479,7 @@ const handleMultimodalRouteRequested = async (
         }
         
         multimodalData.value = {
-          startLocation: 'Locația ta',
+          startLocation: t('yourLocation'),
           endLocation: destination.name,
           boardingStation: startStation.name,
           alightingStation: endStation.name,
@@ -2352,7 +2598,7 @@ const handleMultimodalRouteRequested = async (
       map.value.leafletObject.fitBounds(bounds, { padding: [100, 100] })
     }
   } else {
-    alert(t('noRouteToDestination'))
+    showToast(t('noRouteToDestination'), 'error')
   }
 }
 
@@ -2439,7 +2685,7 @@ const handleTripSelected = async (trip: TripHistoryItem) => {
   if (walkDist < 3 || walkTime <= bestBus) {
     const walkOpt = {
       routeId: 'walk-only',
-      routeNumber: '🚶',
+      routeNumber: '',
       routeType: 'walk-only',
       totalDuration: walkTime,
       routeRank: 0,
@@ -2471,7 +2717,7 @@ const saveTripToHistory = (route: any) => {
   const busLines = busSegments.map((s: any) => s.routeNumber)
   
   tripHistoryService.saveTrip({
-    startLocation: 'Locația ta',
+    startLocation: t('yourLocation'),
     endLocation: savedDestination.value.name,
     startCoords: savedUserLocation.value,
     endCoords: { lat: savedDestination.value.lat, lon: savedDestination.value.lon },
@@ -2761,21 +3007,6 @@ defineExpose({
   }
 })
 
-// Helper pentru gradul de ocupare
-const getOccupancyLabel = (occupancy: number | undefined): string => {
-  if (!occupancy) return 'Necunoscut'
-  if (occupancy < 30) return 'Scăzut'
-  if (occupancy < 70) return 'Mediu'
-  return 'Ridicat'
-}
-
-const getOccupancyClass = (occupancy: number | undefined): string => {
-  if (!occupancy) return 'occupancy-unknown'
-  if (occupancy < 30) return 'occupancy-low'
-  if (occupancy < 70) return 'occupancy-medium'
-  return 'occupancy-high'
-}
-
 // Handler pentru notificări
 const handleNotificationToggle = async (payload: { stationId: number; routeId?: number }) => {
   const { stationId, routeId } = payload
@@ -2813,33 +3044,23 @@ const handleNotificationToggle = async (payload: { stationId: number; routeId?: 
 }
 
 // ETA pentru autobuzele care vin spre o stație (logica pură e în utils/liveBuses).
-// Rezultatul e memorat 5 s pe stație: panoul îl cere de mai multe ori la fiecare randare.
-const stationETACache = new Map<string, StationEta[]>()
-const ETA_CACHE_DURATION = 5000
-
+// Folosește toate autobuzele live, nu doar cele desenate pe hartă.
 const getStationETAs = (stationId: number): StationEta[] => {
-  const now = Date.now()
-  const cacheKey = `${stationId}-${now - (now % ETA_CACHE_DURATION)}`
-  const cached = stationETACache.get(cacheKey)
-  if (cached) return cached
-
+  const buses = liveBusesStore.buses
   const station = props.allStations?.find(s => s.id === stationId)
+    ?? props.stations?.find(s => s.id === stationId)
   if (!station) return []
 
-  const buses = liveBuses.value
-  const routeNumbers = new Map(buses.map(b => [b.routeId, b.routeNumber]))
-  const result = computeStationEtas(station, buses, {
+  const busLines = new Map(buses.map(b => [b.routeId, b.routeNumber]))
+  return computeStationEtas(station, buses, {
     routeColors: routeColors.value,
-    routeLabel: routeId => routeNumbers.get(routeId) || String(routeId)
+    routeLabel: routeId => busLines.get(routeId) || String(routeId)
   })
-
-  stationETACache.set(cacheKey, result)
-  if (stationETACache.size > 20) {
-    const oldest = stationETACache.keys().next().value
-    if (oldest) stationETACache.delete(oldest)
-  }
-  return result
 }
+
+// Sosirile se calculează doar pentru stația al cărei popup e deschis
+const openStopId = ref<number | null>(null)
+const openStopArrivals = computed(() => openStopId.value === null ? [] : getStationETAs(openStopId.value))
 </script>
 
 <style scoped>
@@ -2848,92 +3069,7 @@ const getStationETAs = (stationId: number): StationEta[] => {
   width: 100%;
   position: relative;
   overflow: hidden;
-  background:
-    radial-gradient(circle at 20% 20%, rgba(59, 130, 246, 0.16), transparent 28%),
-    radial-gradient(circle at 80% 15%, rgba(139, 92, 246, 0.14), transparent 24%),
-    radial-gradient(circle at 50% 85%, rgba(16, 185, 129, 0.10), transparent 22%),
-    var(--bg-secondary);
-}
-
-.map-container::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(180deg, rgba(255,255,255,0.05), transparent 18%),
-    linear-gradient(90deg, rgba(255,255,255,0.03), transparent 20%, rgba(255,255,255,0.02));
-  opacity: 0.75;
-  z-index: 1;
-}
-
-.map-aura {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 16% 18%, rgba(59, 130, 246, 0.10), transparent 18%),
-    radial-gradient(circle at 85% 78%, rgba(249, 115, 22, 0.08), transparent 20%);
-  z-index: 1;
-}
-
-.map-hud {
-  position: fixed;
-  left: 76px;
-  bottom: 18px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  z-index: 1150;
-  max-width: min(520px, calc(100vw - 100px));
-  transition: left 0.25s ease, max-width 0.25s ease;
-}
-
-.map-hud--sidebar-open {
-  left: 356px;
-  max-width: min(520px, calc(100vw - 392px));
-}
-
-.hud-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.72);
-  color: white;
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.hud-chip-primary {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(139, 92, 246, 0.88));
-}
-
-.hud-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  display: inline-block;
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.08);
-}
-
-.hud-dot.live { background: #22c55e; }
-.hud-dot.nearby { background: #60a5fa; }
-.hud-dot.route { background: #f97316; }
-
-@media (max-width: 767px) {
-  .map-hud,
-  .map-hud--sidebar-open {
-    left: 12px;
-    right: 12px;
-    bottom: 84px;
-    max-width: calc(100vw - 24px);
-  }
+  background: var(--map-ground);
 }
 
 /* Asigură-te că Leaflet își încarcă corect iconițele */
@@ -2941,43 +3077,28 @@ const getStationETAs = (stationId: number): StationEta[] => {
   font-family: var(--font-sans);
   height: 100% !important;
   width: 100% !important;
-}
-
-/* Pe telefon zoom-ul se face cu degetele: ascundem butoanele */
-@media (max-width: 767px) {
-  :deep(.leaflet-control-zoom) {
-    display: none;
-  }
-}
-
-/* Controalele de zoom Leaflet în stilul butoanelor plutitoare */
-:deep(.leaflet-control-zoom) {
-  border: none !important;
-  border-radius: var(--radius-md) !important;
-  overflow: hidden;
-  box-shadow: var(--shadow-md) !important;
-}
-
-:deep(.leaflet-control-zoom a) {
-  width: 44px !important;
-  height: 44px !important;
-  line-height: 44px !important;
-  background: var(--bg-primary) !important;
-  color: var(--text-primary) !important;
-  border: none !important;
-  border-bottom: 1px solid var(--border-subtle) !important;
-  font-size: 20px !important;
-}
-
-:deep(.leaflet-control-zoom a:hover) {
-  background: var(--bg-tertiary) !important;
-}
-
-:deep(.leaflet-container) {
   background: var(--map-ground);
 }
 
-/* Butoane plutitoare peste hartă */
+:deep(.leaflet-control-attribution) {
+  background: color-mix(in srgb, var(--bg-primary) 82%, transparent);
+  color: var(--text-secondary);
+}
+
+:deep(.leaflet-control-attribution a) {
+  color: var(--accent-primary);
+}
+
+/* Pe telefon atribuirea stă deasupra barei de navigare și a panoului de jos */
+.map-container--sheet-collapsed { --sheet-cover: 96px; }
+.map-container--sheet-half { --sheet-cover: min(340px, calc(100dvh - 160px)); }
+
+@media (max-width: 767px) {
+  :deep(.leaflet-bottom) {
+    bottom: calc(max(var(--nav-height), calc(59px + var(--safe-bottom))) + var(--sheet-cover, 0px));
+  }
+}
+
 .sidebar-toggle-btn {
   position: fixed;
   top: 16px;
@@ -2985,7 +3106,7 @@ const getStationETAs = (stationId: number): StationEta[] => {
   z-index: 1100;
   background: var(--bg-primary);
   color: var(--text-primary);
-  border: none;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   width: 44px;
   height: 44px;
@@ -3001,132 +3122,19 @@ const getStationETAs = (stationId: number): StationEta[] => {
   background: var(--bg-tertiary);
 }
 
-.sidebar-toggle-btn svg {
-  color: var(--text-primary);
-}
-
-.top-right-buttons {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  z-index: 900;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.action-btn {
-  background: var(--bg-primary);
-  border: none;
-  border-radius: var(--radius-md);
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  box-shadow: var(--shadow-md);
-  transition: var(--transition-colors);
-  color: var(--text-primary);
-}
-
-.action-btn.language-btn {
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: var(--fw-heavy);
-  letter-spacing: 0.04em;
-}
-
-.action-btn:hover {
-  background: var(--bg-tertiary);
-}
-
-.action-btn.active,
-.action-btn.active:hover {
-  background: var(--bg-inverse);
-  color: var(--text-inverse);
-}
-
-.action-btn svg {
-  color: currentColor;
-}
-
-.action-btn:focus-visible,
 .sidebar-toggle-btn:focus-visible {
   outline: none;
   box-shadow: var(--ring-focus), var(--shadow-md);
 }
 
-/* More Menu Dropdown */
-.more-menu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  margin-top: 6px;
-  background: var(--bg-primary);
-  border-radius: 12px;
-  box-shadow: var(--shadow-lg);
-  min-width: 200px;
-  padding: 6px;
-  z-index: 100;
-  border: 1px solid var(--border-primary);
-}
-
-.more-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
-  border: none;
-  background: none;
-  border-radius: 8px;
-  cursor: pointer;
-  font: inherit;
-  font-size: 15px;
-  font-weight: var(--fw-semibold);
-  color: var(--text-primary);
-  transition: background 0.15s;
-}
-
-.more-menu-item:hover {
-  background: var(--bg-tertiary);
-}
-
-.more-menu-item--danger {
-  color: var(--color-danger);
-}
-
-.more-menu-item--danger:hover {
-  background: var(--color-danger-soft);
-}
-
-.more-menu-icon {
-  flex-shrink: 0;
-  color: currentColor;
-}
-
-.more-menu-divider {
-  height: 1px;
-  background: var(--border-primary);
-  margin: 4px 8px;
-}
-
-.fade-enter-active, .fade-leave-active {
-  transition: opacity 0.15s, transform 0.15s;
-}
-.fade-enter-from, .fade-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-
 /* Toast Notifications */
 .toast-notification {
   position: fixed;
-  top: 20px;
+  top: 80px;
   left: 50%;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
   padding: 12px 20px;
   border-radius: var(--radius-md);
   font-size: 15px;
@@ -3148,51 +3156,6 @@ const getStationETAs = (stationId: number): StationEta[] => {
 .toast-enter-from, .toast-leave-to {
   opacity: 0;
   transform: translate(-50%, -20px);
-}
-
-/* Close route button */
-.close-route-btn {
-  position: absolute;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 90;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 18px;
-  background: var(--bg-inverse);
-  color: var(--text-inverse);
-  border: none;
-  border-radius: var(--radius-full);
-  box-shadow: var(--shadow-lg);
-  font: inherit;
-  font-size: 14px;
-  font-weight: var(--fw-bold);
-  cursor: pointer;
-}
-
-.close-route-btn:hover {
-  filter: brightness(1.15);
-}
-
-/* Responsive mobile */
-@media (max-width: 767px) {
-  .sidebar-toggle-btn {
-    top: 80px;
-    left: 16px;
-  }
-
-  .top-right-buttons {
-    top: 16px;
-    right: 16px;
-  }
-
-  .top-right-buttons.top-right-buttons--docked {
-    top: auto;
-    bottom: 12px;
-  }
 }
 
 /* Pinii unei călătorii: origine (cerc), urcare/coborâre (stație), transfer, destinație (pătrat) */
@@ -3255,301 +3218,35 @@ const getStationETAs = (stationId: number): StationEta[] => {
   border-top: 11px solid #16181d;
 }
 
-/* Stiluri pentru gradul de ocupare */
-.occupancy-indicator {
-  margin-top: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.occupancy-low {
-  background: #d1fae5;
-  color: #065f46;
-}
-
-.occupancy-medium {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-.occupancy-high {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.occupancy-unknown {
-  background: #f3f4f6;
-  color: #6b7280;
-}
-
-.occupancy-icon {
-  font-size: 14px;
-}
-
-.occupancy-text {
-  flex: 1;
-}
-
-.occupancy-bar {
-  width: 100%;
-  height: 4px;
-  background: rgba(0, 0, 0, 0.1);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.occupancy-fill {
-  height: 100%;
-  background: currentColor;
-  transition: width 0.3s ease;
-}
-
-/* Stiluri pentru ETA în stații */
+/* Confirmarea alertelor de sosire */
 .notification-feedback {
   position: fixed;
-  top: 82px;
+  top: 80px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 1400;
+  width: max-content;
+  max-width: calc(100vw - 32px);
   padding: 10px 16px;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
-  border: 1px solid transparent;
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-lg);
+  border: 1px solid currentColor;
 }
 
 .notification-feedback.success {
-  background: #ecfdf5;
-  color: #065f46;
-  border-color: #6ee7b7;
+  background: var(--color-success-soft);
+  color: var(--color-success);
 }
 
 .notification-feedback.error {
-  background: #fef2f2;
-  color: #991b1b;
-  border-color: #fca5a5;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 .notification-feedback.info {
-  background: #eff6ff;
-  color: #1e40af;
-  border-color: #93c5fd;
+  background: var(--color-info-soft);
+  color: var(--color-info);
 }
-</style>
-
-<!-- CSS non-scoped pentru markeri Leaflet (generați în afara arborelui Vue) -->
-<style>
-/* Tile-uri OSM estompate (paleta Semnal: hârtie caldă, puțină culoare) */
-.map-tiles {
-  filter: saturate(0.35) sepia(0.12) brightness(1.03) contrast(0.9);
-}
-.dark .map-tiles {
-  filter: invert(1) hue-rotate(180deg) saturate(0.25) brightness(0.82) contrast(0.95);
-}
-
-/* Iconițe div fără fundalul implicit Leaflet */
-.map-divicon {
-  background: transparent !important;
-  border: none !important;
-}
-
-/* Locația utilizatorului: punct albastru cu halo */
-.user-dot {
-  width: 22px;
-  height: 22px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  background: #1e3fae;
-  border: 4px solid #fff;
-  box-shadow: 0 0 0 7px rgba(30, 63, 174, 0.2), 0 2px 6px rgba(22, 24, 29, 0.3);
-}
-
-/* Pin în formă de picătură (adresă selectată / pin plasat) */
-.drop-pin {
-  width: 26px;
-  height: 26px;
-  border-radius: 50% 50% 50% 0;
-  transform: rotate(-45deg);
-  background: #16181d;
-  border: 3px solid #fff;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  box-shadow: 0 2px 6px rgba(22, 24, 29, 0.3);
-}
-.drop-pin svg { transform: rotate(45deg); }
-.drop-pin--accent { background: #1e3fae; }
-
-.snapped-marker {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 3px solid #fff;
-  box-sizing: border-box;
-  box-shadow: 0 1px 4px rgba(22, 24, 29, 0.3);
-}
-.snapped-marker.start { background: #1e3fae; }
-.snapped-marker.end { background: #16181d; border-radius: 3px; }
-
-/* Markeri autobuze live: eticheta liniei + săgeata direcției */
-.bus-marker-animated {
-  background: transparent !important;
-  border: none !important;
-  /* 0.5s pe transform (translate3d setat de Leaflet la setLatLng) */
-  transition: transform 0.5s ease-out !important;
-  will-change: transform;
-}
-
-.bus-pin {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform: translate(-50%, -50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px 7px 3px 4px;
-  border-radius: 8px;
-  background: var(--line, #5f6672);
-  color: #fff;
-  font-family: 'Archivo', 'Public Sans', sans-serif;
-  font-weight: 800;
-  font-size: 13px;
-  line-height: 1;
-  white-space: nowrap;
-  box-shadow: 0 0 0 2px #fff, 0 3px 8px rgba(22, 24, 29, 0.28);
-  cursor: pointer;
-}
-.bus-pin__arrow {
-  width: 12px;
-  height: 12px;
-  fill: #fff;
-  flex-shrink: 0;
-}
-
-.bus-marker--highlighted { z-index: 1000 !important; }
-.bus-marker--highlighted .bus-pin {
-  padding: 4px 8px 4px 5px;
-  font-size: 15px;
-  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--line, #5f6672), 0 4px 12px rgba(22, 24, 29, 0.3);
-}
-.bus-marker--highlighted .bus-pin__arrow { width: 14px; height: 14px; }
-.bus-marker--dimmed .bus-pin { opacity: 0.45; }
-
-/* Popup autobuz */
-.leaflet-popup-content-wrapper {
-  border-radius: 14px;
-  box-shadow: 0 4px 16px rgba(22, 24, 29, 0.18);
-}
-.leaflet-popup-content {
-  margin: 14px 16px;
-  font-family: 'Public Sans', system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  color: #16181d;
-}
-.bus-popup {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 200px;
-}
-.bus-popup__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.bus-popup__name {
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 1.3;
-}
-.bus-popup__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.bus-popup__tag {
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: #ece9e3;
-  color: #16181d;
-  font-size: 12px;
-  font-weight: 600;
-}
-.bus-popup__tag.is-live { background: #fff4d6; color: #6b4a00; }
-.bus-popup__tag.is-ok { background: #e7f3ec; color: #1f7a4d; }
-.bus-popup__next {
-  font-size: 13px;
-  color: #5b606b;
-}
-.bus-popup__next strong { color: #16181d; }
-.bus-popup__next span { color: #1e3fae; font-weight: 700; }
-.bus-popup__occupancy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #5b606b;
-}
-.bus-popup__bar {
-  height: 6px;
-  border-radius: 3px;
-  background: #ece9e3;
-  overflow: hidden;
-}
-.bus-popup__bar > div {
-  height: 100%;
-  border-radius: 3px;
-  background: #1f7a4d;
-}
-.occupancy-medium .bus-popup__bar > div { background: #e8a100; }
-.occupancy-high .bus-popup__bar > div { background: #b42318; }
-
-/* Popup pin pe hartă */
-.pin-popup {
-  font-family: 'Public Sans', system-ui, sans-serif;
-}
-.pin-popup-address {
-  margin-bottom: 10px;
-  font-size: 14px;
-  line-height: 1.35;
-  color: #16181d;
-  word-break: break-word;
-}
-.pin-popup-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.pin-action-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 40px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 8px;
-  background: #f3f1ec;
-  color: #16181d;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-}
-.pin-action-btn:hover { background: #ece9e3; }
-.pin-action-btn--primary { background: #1e3fae; color: #fff; }
-.pin-action-btn--primary:hover { background: #152e80; }
-.pin-action-btn--close { background: transparent; color: #5b606b; }
-.pin-action-btn--close:hover { background: #f3f1ec; }
 </style>

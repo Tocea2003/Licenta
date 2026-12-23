@@ -1,9 +1,6 @@
 <template>
-  <div class="checkout-page">
-    <header>
-      <h1 class="page-title">{{ t('buyTicket') }}</h1>
-      <p class="page-subtitle">{{ t('payWithCardSubtitle') }}</p>
-    </header>
+  <div class="pg-body">
+    <PageHeader :title="t('buyTicket')" :subtitle="t('payWithCardSubtitle')" back-to="/tickets" />
 
     <ol class="steps" :aria-label="t('buyTicket')">
       <li :class="{ active: step === 1, done: step > 1 }" :aria-current="step === 1 ? 'step' : undefined">
@@ -19,25 +16,9 @@
 
     <!-- 1. Tipul biletului -->
     <section v-if="step === 1" class="checkout-section">
-      <h2 class="section-label">{{ t('chooseTicketType') }}</h2>
-      <div class="options" role="radiogroup" :aria-label="t('chooseTicketType')">
-        <button
-          v-for="opt in TICKET_CATALOG"
-          :key="opt.id"
-          type="button"
-          role="radio"
-          :aria-checked="selectedType === opt.id"
-          class="option"
-          :class="{ selected: selectedType === opt.id }"
-          @click="selectedType = opt.id"
-        >
-          <span class="option-main">
-            <span class="option-name">{{ t(opt.nameKey) }}</span>
-            <span class="option-desc">{{ t(opt.descKey) }}</span>
-          </span>
-          <span class="option-price">{{ formatPrice(opt.price) }}</span>
-        </button>
-      </div>
+      <h2 class="pg-section-label">{{ t('chooseTicketType') }}</h2>
+      <TicketTypePicker v-model="selectedType" :label="t('chooseTicketType')" />
+      <p class="pg-field-hint step-hint">{{ t(selectedOption.descKey) }}</p>
       <button type="button" class="btn btn-primary btn-lg" @click="goToStep2">
         {{ t('continueToPayment', '', { price: formatPrice(selectedOption.price) }) }}
       </button>
@@ -45,16 +26,28 @@
 
     <!-- 2. Datele cardului -->
     <section v-if="step === 2" class="checkout-section">
-      <div class="order-summary">
-        <span class="order-name">{{ t(selectedOption.nameKey) }}</span>
-        <span class="order-price">{{ formatPrice(selectedOption.price) }}</span>
-        <button type="button" class="link-btn" :disabled="submitting" @click="step = 1">{{ t('back') }}</button>
+      <!-- Talonul comenzii -->
+      <div class="stub">
+        <div class="stub-main">
+          <span class="stub-name">{{ t(selectedOption.nameKey) }}</span>
+          <span class="stub-desc">{{ t(selectedOption.descKey) }}</span>
+        </div>
+        <div class="stub-foot">
+          <span class="stub-price">{{ formatPrice(selectedOption.price) }}</span>
+          <button type="button" class="link-btn" :disabled="submitting" :aria-label="t('stnChangeTicket')" @click="goToStep1">{{ t('stnChange') }}</button>
+        </div>
       </div>
 
-      <h2 class="section-label">{{ t('cardDetails') }}</h2>
+      <h2 class="pg-section-label">{{ t('cardDetails') }}</h2>
       <CardInputForm @update="onCardUpdate" />
 
-      <div v-if="serverError" class="alert alert-danger" role="alert">{{ serverError }}</div>
+      <div v-if="serverError" class="pg-notice pg-notice--error" role="alert">
+        <AlertTriangle :size="18" aria-hidden="true" />
+        <span>
+          {{ serverError }}
+          <RouterLink v-if="outcomeUnknown" to="/tickets">{{ t('viewMyTickets') }}</RouterLink>
+        </span>
+      </div>
 
       <button
         type="button"
@@ -65,6 +58,7 @@
         <Lock :size="18" aria-hidden="true" />
         {{ submitting ? t('processing') : t('payAmount', '', { price: formatPrice(selectedOption.price) }) }}
       </button>
+      <p v-if="!cardValid" class="pg-field-hint pay-hint">{{ t('pageCardIncomplete') }}</p>
     </section>
 
     <!-- 3. Confirmare -->
@@ -72,6 +66,8 @@
       <span class="success-icon" aria-hidden="true"><Check :size="28" /></span>
       <h2 class="success-title">{{ t('paymentApproved') }}</h2>
       <p class="success-sub">{{ t('ticketIssued') }}</p>
+
+      <ActiveTicketCard v-if="purchased.status === 'active'" :ticket="purchased" />
 
       <dl class="summary">
         <div><dt>{{ t('ticket') }}</dt><dd>{{ t(selectedOption.nameKey) }}</dd></div>
@@ -94,14 +90,19 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import CardInputForm, { type CardData } from '@/components/CardInputForm.vue'
 import ticketsService, { type Ticket, type TicketType } from '@/services/ticketsService'
 import { useLanguage } from '@/composables/useLanguage'
-import { Check, Lock } from 'lucide-vue-next'
+import { AlertTriangle, Check, Lock } from 'lucide-vue-next'
+import PageHeader from '@/components/page/PageHeader.vue'
+import ActiveTicketCard from '@/components/tickets/ActiveTicketCard.vue'
+import TicketTypePicker from '@/components/tickets/TicketTypePicker.vue'
+import { apiErrorKind, apiErrorMessageKey } from '@/utils/apiErrors'
+import { localeFor } from '@/utils/locale'
 import { TICKET_CATALOG, ticketOption, formatPrice } from '@/constants/ticketCatalog'
 
-const { t } = useLanguage()
+const { t, currentLanguage } = useLanguage()
 const router = useRouter()
 const route = useRoute()
 
@@ -109,6 +110,8 @@ type Step = 1 | 2 | 3
 const step = ref<Step>(TICKET_CATALOG.some(o => o.id === route.query.type) ? 2 : 1)
 const submitting = ref(false)
 const serverError = ref<string | null>(null)
+/** Cererea de plată a plecat, dar nu știm dacă a reușit. */
+const outcomeUnknown = ref(false)
 const purchased = ref<Ticket | null>(null)
 
 // Tipul ales pe pagina de bilete (?type=...) sare direct la plată
@@ -129,10 +132,19 @@ function goToStep2() {
   step.value = 2
 }
 
+// Formularul de card se demontează, deci și validarea lui trebuie uitată
+function goToStep1() {
+  cardValid.value = false
+  serverError.value = null
+  outcomeUnknown.value = false
+  step.value = 1
+}
+
 async function submitPayment() {
   if (!cardValid.value) return
   submitting.value = true
   serverError.value = null
+  outcomeUnknown.value = false
   try {
     const ticket = await ticketsService.purchase({
       ticketType: selectedType.value,
@@ -147,13 +159,19 @@ async function submitPayment() {
   } catch (err: any) {
     const status = err?.response?.status
     const msg = err?.response?.data?.message
+    const kind = apiErrorKind(err)
     if (status === 402) {
       serverError.value = msg || t('paymentDeclined')
     } else if (status === 401) {
       serverError.value = t('sessionExpiredLogin')
       setTimeout(() => router.push('/login'), 1500)
+    } else if (kind === 'unreachable' || kind === 'server') {
+      // Plata poate să fi ajuns la server: nu o declarăm eșuată
+      outcomeUnknown.value = true
+      serverError.value = t('pagePaymentUnknown')
     } else {
-      serverError.value = msg || t('paymentGenericError')
+      const key = apiErrorMessageKey(err)
+      serverError.value = key ? t(key) : msg || t('paymentGenericError')
     }
   } finally {
     submitting.value = false
@@ -161,7 +179,7 @@ async function submitPayment() {
 }
 
 function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('ro-RO', {
+  return new Date(iso).toLocaleString(localeFor(currentLanguage.value), {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit'
   })
@@ -174,18 +192,6 @@ function onCardUpdate(payload: { data: CardData; valid: boolean }) {
 </script>
 
 <style scoped>
-.checkout-page {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 20px 16px 32px;
-  font-variant-numeric: tabular-nums;
-}
-
-.page-subtitle {
-  margin-top: 4px;
-}
-
 .steps {
   list-style: none;
   margin: 0;
@@ -243,107 +249,72 @@ function onCardUpdate(payload: { data: CardData; valid: boolean }) {
   gap: 14px;
 }
 
-.section-label {
-  margin: 0;
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: var(--fw-bold);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
+.step-hint {
+  margin: -6px 0 0;
 }
 
-.options {
+.stub {
+  border-radius: var(--radius-xl);
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  font-variant-numeric: tabular-nums;
+}
+
+.stub-main {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
+  padding: 16px 20px;
+  border-bottom: 2px dashed var(--border-secondary);
 }
 
-.option {
+.stub-name {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: var(--fw-heavy);
+}
+
+.stub-desc {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.stub-foot {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  width: 100%;
-  min-height: 64px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-lg);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  padding: 10px 12px 10px 20px;
 }
 
-.option:hover {
-  border-color: var(--border-secondary);
-}
-
-.option.selected {
-  border: 2px solid var(--text-primary);
-  padding: 11px 13px;
-}
-
-.option:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
-.option-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.option-name {
-  font-size: 15px;
-  font-weight: var(--fw-bold);
-}
-
-.option-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.option-price {
+.stub-price {
   font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: var(--fw-heavy);
-  white-space: nowrap;
-}
-
-.order-summary {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: var(--radius-lg);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-primary);
-}
-
-.order-name {
-  font-weight: var(--fw-bold);
-}
-
-.order-price {
-  font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 30px;
   font-weight: var(--fw-heavy);
 }
 
 .link-btn {
-  margin-left: auto;
-  min-height: 36px;
+  min-height: 44px;
+  padding: 0 8px;
   border: none;
+  border-radius: var(--radius-md);
   background: none;
-  color: var(--accent-primary);
+  color: inherit;
+  text-decoration: underline;
   font: inherit;
   font-size: 14px;
   font-weight: var(--fw-bold);
   cursor: pointer;
+}
+
+.link-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+
+.pay-hint {
+  margin: 0;
+  text-align: center;
 }
 
 .success {
@@ -377,6 +348,7 @@ function onCardUpdate(payload: { data: CardData; valid: boolean }) {
 .summary {
   margin: 0;
   padding: 16px;
+  border: 1px solid var(--border-primary);
   border-radius: var(--radius-lg);
   background: var(--bg-primary);
   display: grid;

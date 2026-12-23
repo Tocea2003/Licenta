@@ -15,13 +15,14 @@
           <span class="station-distance">{{ formatDistance(station.distance) }}</span>
         </div>
 
-        <div v-if="getStationETAs(station.id).length > 0" class="station-etas">
-          <span v-for="eta in getStationETAs(station.id)" :key="eta.busId" class="eta-chip">
+        <ul v-if="liveAvailable && getStationETAs(station.id).length > 0" class="station-etas">
+          <li v-for="eta in getStationETAs(station.id).slice(0, 3)" :key="eta.busId" class="eta-row">
             <span class="line-pill" :style="{ background: eta.color }">{{ eta.routeNumber }}</span>
-            <span class="eta-time">{{ eta.eta }}</span>
             <span class="eta-live" aria-hidden="true"></span>
-          </span>
-        </div>
+            <span class="eta-time">{{ eta.eta }}</span>
+          </li>
+        </ul>
+        <p v-else-if="liveAvailable" class="station-empty">{{ t('mapNoArrivals') }}</p>
 
         <p v-if="isNotificationActive(station.id)" class="notification-summary">
           <BellRing :size="14" aria-hidden="true" />
@@ -63,7 +64,10 @@
       <li v-if="stations.length === 0" class="no-stations">{{ t('noStationsNearby') }}</li>
     </ul>
 
-    <footer class="panel-footer"><span class="eta-live" aria-hidden="true"></span>{{ t('liveHint') }}</footer>
+    <footer class="panel-footer">
+      <template v-if="liveAvailable"><span class="eta-live" aria-hidden="true"></span>{{ t('mapEstimated') }}</template>
+      <template v-else>{{ t('mapNoLiveData') }}</template>
+    </footer>
   </section>
 </template>
 
@@ -83,6 +87,8 @@ interface Props {
   stations: StationWithDistance[]
   activeNotificationStationId: number | null
   activeNotificationRouteId: number | null
+  /** există poziții live din care putem estima sosiri */
+  liveAvailable: boolean
   getStationETAs: (stationId: number) => Array<{
     busId: string
     routeId: number
@@ -241,20 +247,38 @@ const getActiveRouteForStation = (stationId: number): string | null => {
 }
 
 .station-etas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.eta-chip {
-  display: inline-flex;
+.eta-row {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px 4px 4px;
-  border-radius: 8px;
-  background: var(--bg-secondary);
-  font-size: 14px;
-  font-weight: var(--fw-bold);
+  gap: 8px;
+  min-height: 34px;
+}
+
+.eta-row + .eta-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.eta-row .eta-live {
+  margin-left: auto;
+}
+
+.eta-time {
+  min-width: 64px;
+  text-align: right;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: var(--fw-heavy);
+}
+
+.station-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .eta-live {
@@ -341,7 +365,7 @@ const getActiveRouteForStation = (stationId: number): string | null => {
     right: 0;
     left: 0;
     top: auto;
-    bottom: var(--nav-height);
+    bottom: calc(var(--nav-height) + var(--safe-bottom));
     width: auto;
     max-height: 55dvh;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
