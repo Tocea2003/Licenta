@@ -150,6 +150,20 @@ public class PlannerMidnightTests : IDisposable
     }
 
     [Fact]
+    public async Task ArriveBy_WhenWalkingIsFastest_LeavesJustInTime()
+    {
+        // about 110 m from A: no bus goes there, the walk takes 80 seconds
+        _db.Stations.Add(new Station { Id = 3, Name = "C", Latitude = 45.761, Longitude = 24.13 });
+        _db.SaveChanges();
+        Trips("2026-12-23", At(8, 0));
+
+        var route = (await _sut.CalculateAlternativeRoutes(1, 3, arrivalTime: Wall("2026-12-23T12:00:00")))[0];
+
+        Assert.Equal(Wall("2026-12-23T12:00:00"), route.ArrivalTime);
+        Assert.InRange(route.DepartureTime, Wall("2026-12-23T11:58:00"), Wall("2026-12-23T11:59:00"));
+    }
+
+    [Fact]
     public async Task ATimeSentInUtcIsReadAsTheSibiuClock()
     {
         Trips("2026-12-23", At(8, 0), At(10, 0));
