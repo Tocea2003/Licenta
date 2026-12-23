@@ -101,7 +101,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(console, 'log').mockImplementation(() => {})
   localStorage.clear()
-  store.current && (store.current.buses = [])
+  store.current.buses = []
   api.getRoutes.mockResolvedValue([
     { id: 1, routeNumber: '1', name: 'Linia 1', color: '#aa0000' },
     { id: 2, routeNumber: '2', name: 'Linia 2', color: '#00aa00' },
