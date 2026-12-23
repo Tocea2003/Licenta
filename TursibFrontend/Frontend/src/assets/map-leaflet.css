@@ -83,6 +83,8 @@
 
 .bus-pin {
   position: absolute;
+  /* Safari o strânge altfel la lățimea minimă și numărul liniei iese din fundal */
+  width: max-content;
   left: 0;
   top: 0;
   transform: translate(-50%, -50%);
