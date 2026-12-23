@@ -180,7 +180,8 @@ public class RouteCalculatorServiceTests : IDisposable
         var stationB = MakeStation(51, "B", 45.80, 24.14);
         await SeedLinearRoute(1, "1", new[] { stationA, stationB });
 
-        var departure = new DateTime(2026, 4, 25, 8, 0, 0, DateTimeKind.Local);
+        // Ora de perete din Sibiu, indiferent de fusul mașinii care rulează testul
+        var departure = new DateTime(2026, 4, 25, 8, 0, 0, DateTimeKind.Unspecified);
         var routes = await _sut.CalculateAlternativeRoutes(50, 51, departureTime: departure);
 
         Assert.NotEmpty(routes);
@@ -201,7 +202,7 @@ public class RouteCalculatorServiceTests : IDisposable
         var stationB = MakeStation(61, "B", 45.80, 24.14);
         await SeedLinearRoute(1, "1", new[] { stationA, stationB });
 
-        var arriveBy = new DateTime(2026, 4, 25, 9, 0, 0, DateTimeKind.Local);
+        var arriveBy = new DateTime(2026, 4, 25, 9, 0, 0, DateTimeKind.Unspecified);
         var routes = await _sut.CalculateAlternativeRoutes(60, 61, arrivalTime: arriveBy);
 
         Assert.NotEmpty(routes);
