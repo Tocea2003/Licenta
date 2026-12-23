@@ -43,6 +43,24 @@ describe('full-screen ticket', () => {
     wrapper.unmount()
   })
 
+  it('lets the screen sleep if it is closed before the wake lock is granted', async () => {
+    let grant!: (sentinel: unknown) => void
+    const release = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { wakeLock: { request: () => new Promise(resolve => { grant = resolve }) } })
+    const wrapper = mount(ActiveTicketCard, { props: { ticket: ticket(Date.now() + 60_000) }, attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.active-show').trigger('click')
+    await wrapper.get('.active-show').trigger('click')
+    ;(overlay()!.querySelector('.full-ticket__close') as HTMLButtonElement).click()
+    await flushPromises()
+
+    grant({ release, addEventListener: vi.fn() })
+    await flushPromises()
+
+    expect(release).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('says when the ticket has expired', async () => {
     const wrapper = mount(ActiveTicketCard, { props: { ticket: ticket(Date.now() - 1000) }, attachTo: document.body })
     await flushPromises()

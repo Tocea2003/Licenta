@@ -10,6 +10,7 @@ export function useWakeLock(active: () => boolean) {
   const held = ref(false)
   let sentinel: Sentinel | null = null
   let pending = false
+  let disposed = false
 
   const release = () => {
     const current = sentinel
@@ -25,7 +26,7 @@ export function useWakeLock(active: () => boolean) {
     try {
       const next = await api.request('screen')
       // între timp fereastra s-a putut închide
-      if (!active()) {
+      if (disposed || !active()) {
         next.release().catch(() => {})
         return
       }
@@ -53,6 +54,7 @@ export function useWakeLock(active: () => boolean) {
   }, { immediate: true })
 
   onScopeDispose(() => {
+    disposed = true
     document.removeEventListener('visibilitychange', onVisibility)
     release()
   })

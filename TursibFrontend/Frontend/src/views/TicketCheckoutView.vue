@@ -63,8 +63,9 @@
     </section>
 
     <!-- 3. Confirmare -->
-    <section v-if="step === 3 && purchased" class="checkout-section success" role="status">
-      <PurchaseSuccess :title="t('paymentApproved')" :subtitle="t('ticketIssued')" />
+    <section v-if="step === 3 && purchased" class="checkout-section success">
+      <!-- doar anunțul e regiune live: altfel numărătoarea biletului ar fi citită în fiecare secundă -->
+      <PurchaseSuccess role="status" :title="t('paymentApproved')" :subtitle="t('ticketIssued')" />
 
       <ActiveTicketCard v-if="purchased.status === 'active'" :ticket="purchased" class="ux-rise" :style="{ '--ux-i': 10 }" />
 

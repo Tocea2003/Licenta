@@ -11,6 +11,9 @@ export interface SharedTrip {
   boardingStation: { name: string }
   /** Plecarea e poziția utilizatorului: numele ei nu spune nimic altcuiva. */
   fromMyLocation?: boolean
+  /** La fel pentru destinație (după inversarea capetelor). */
+  toMyLocation?: boolean
+  alightingStation?: { name: string }
 }
 
 export interface ShareLabels {
@@ -22,6 +25,7 @@ export interface ShareLabels {
 
 export function tripShareText(trip: SharedTrip, labels: ShareLabels): string {
   const from = trip.fromMyLocation ? trip.boardingStation.name : trip.originName
+  const to = (trip.toMyLocation && trip.alightingStation?.name) || trip.destName
   const notes = [labels.day, trip.estimated ? labels.estimated : ''].filter(Boolean).join(', ')
   const times = `${formatClock(trip.departureAt)} – ${formatClock(trip.arrivalAt)} (${minutesBetween(trip.departureAt, trip.arrivalAt)} min)`
 
@@ -32,5 +36,5 @@ export function tripShareText(trip: SharedTrip, labels: ShareLabels): string {
       return `${labels.line} ${leg.routeNumber}: ${at}${leg.fromName} → ${leg.toName}`
     })
 
-  return [`Tursib: ${from} → ${trip.destName}`, notes ? `${times} · ${notes}` : times, ...rides].join('\n')
+  return [`Tursib: ${from} → ${to}`, notes ? `${times} · ${notes}` : times, ...rides].join('\n')
 }

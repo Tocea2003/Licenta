@@ -51,6 +51,13 @@ watch(() => route.fullPath, () => {
   refresh()
 })
 
+/** Elementul ales dispare odată cu meniul: focusul revine pe buton, nu pe `body`. */
+const onChoose = (event: MouseEvent) => {
+  if (!(event.target as Element).closest('a, button')) return
+  open.value = false
+  trigger.value?.focus()
+}
+
 const logout = () => {
   authService.logout()
   refresh()
@@ -78,7 +85,7 @@ const logout = () => {
     </button>
 
     <Transition name="shell-drop">
-      <div v-if="open" class="shell-menu">
+      <div v-if="open" class="shell-menu" @click="onChoose">
         <p v-if="session.signedIn" class="shell-account__who">
           <strong>{{ session.username }}</strong>
           <span>{{ t('pageSignedIn') }}</span>

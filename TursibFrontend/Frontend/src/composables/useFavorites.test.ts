@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { useFavorites } from '@/composables/useFavorites'
+import { authService } from '@/services/adminService'
 
 // Expose mock functions via vi.hoisted so they are available inside vi.mock factories
 // and can be reconfigured per-test with mockRejectedValueOnce etc.
@@ -269,6 +270,49 @@ describe('useFavorites', () => {
 
       const nearest = getNearestFavorite(45.7909, 24.1485) // very close to 'Close'
       expect(nearest?.name).toBe('Close')
+    })
+  })
+
+  // ─── session changes ──────────────────────────────────────────────────────
+
+  describe('session changes', () => {
+    const home = { id: '1', name: 'Acasă', address: '', type: 'home', icon: 'home', lat: 45.79, lon: 24.14, createdAt: 1 }
+
+    it('forgets the saved places at logout, so the planner stops offering them', async () => {
+      const { addFavorite, favorites, homeFavorite } = useFavorites()
+      await addFavorite({ ...home, type: 'home' })
+      expect(homeFavorite.value).toBeDefined()
+
+      authService.logout()
+
+      expect(favorites.value).toEqual([])
+      expect(homeFavorite.value).toBeUndefined()
+    })
+
+    it('loads the places of the account that signs in next', async () => {
+      useFavorites()
+      authService.logout()
+      useFavorites() // o componentă deschisă cât nu e nimeni conectat
+      localStorage.setItem('token', createMockJWT())
+      mockGet.mockImplementation(() => Promise.resolve({ data: [home] as never[] }))
+
+      const { homeFavorite } = useFavorites()
+      await new Promise(resolve => setTimeout(resolve))
+
+      expect(homeFavorite.value?.name).toBe('Acasă')
+    })
+
+    it('ignores an answer that arrives after logout', async () => {
+      let answer!: (value: { data: never[] }) => void
+      mockGet.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+      const { refreshFavorites, favorites } = useFavorites()
+      const pending = refreshFavorites()
+
+      authService.logout()
+      answer({ data: [home] as never[] })
+      await pending
+
+      expect(favorites.value).toEqual([])
     })
   })
 

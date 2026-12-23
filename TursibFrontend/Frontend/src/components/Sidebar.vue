@@ -764,6 +764,7 @@ export interface PlanResult {
   destLon: number
   destName: string
   fromMyLocation?: boolean
+  toMyLocation?: boolean
   walkToStartMinutes?: number
   walkToEndMinutes?: number
   busSegments: {
@@ -927,6 +928,9 @@ const pickShortcut = ({ place }: Shortcut) => {
   searchIfComplete()
 }
 
+/** Plecarea de dinainte de apăsare: dacă ai ales alta între timp, locația întârziată n-o înlocuiește. */
+let originWhenAsked: { origin: PlanLocation | null; query: string } | null = null
+
 const useAsOrigin = (lat: number, lon: number) => {
   planOrigin.value = { type: 'address', name: t('myLocation'), lat, lon, mine: true }
   planOriginQuery.value = ''
@@ -935,10 +939,18 @@ const useAsOrigin = (lat: number, lon: number) => {
   searchIfComplete()
 }
 // La cererea ta suprascrie plecarea; pornită singură (permisiune deja dată) doar una goală
-const { locating, problem: locationProblem, locate, locateIfAllowed } = useHomeLocation(
-  useAsOrigin,
+const { locating, problem: locationProblem, locate: requestLocation, locateIfAllowed } = useHomeLocation(
+  (lat, lon) => {
+    const asked = originWhenAsked
+    if (asked && planOrigin.value === asked.origin && planOriginQuery.value === asked.query) useAsOrigin(lat, lon)
+  },
   (lat, lon) => { if (!planOrigin.value && !planOriginQuery.value.trim()) useAsOrigin(lat, lon) }
 )
+const locate = () => {
+  if (locating.value) return
+  originWhenAsked = { origin: planOrigin.value, query: planOriginQuery.value }
+  requestLocation()
+}
 
 // Inversează plecarea cu destinația (și textele căutate)
 const swapEndpoints = () => {
@@ -990,18 +1002,21 @@ const resolveTextQueryToLocation = async (query: string): Promise<Suggestion | n
 }
 
 const ensurePlanLocationsResolved = async (): Promise<boolean> => {
-  if (!planOrigin.value && planOriginQuery.value.trim()) {
-    const originResolved = await resolveTextQueryToLocation(planOriginQuery.value)
-    if (originResolved) {
+  // Cât durează geocodarea, câmpul poate fi golit, schimbat sau inversat: atunci răspunsul nu mai e al lui
+  const originText = planOriginQuery.value
+  if (!planOrigin.value && originText.trim()) {
+    const originResolved = await resolveTextQueryToLocation(originText)
+    if (originResolved && !planOrigin.value && planOriginQuery.value === originText) {
       planOrigin.value = originResolved
       planOriginQuery.value = ''
       originSuggestions.value = []
     }
   }
 
-  if (!planDest.value && planDestQuery.value.trim()) {
-    const destResolved = await resolveTextQueryToLocation(planDestQuery.value)
-    if (destResolved) {
+  const destText = planDestQuery.value
+  if (!planDest.value && destText.trim()) {
+    const destResolved = await resolveTextQueryToLocation(destText)
+    if (destResolved && !planDest.value && planDestQuery.value === destText) {
       planDest.value = destResolved
       planDestQuery.value = ''
       destSuggestions.value = []
@@ -1020,6 +1035,8 @@ const cancelSearch = () => {
 
 /** Cu ambele capete alese, caută fără să mai apeși butonul. */
 const searchIfComplete = () => {
+  // capetele s-au schimbat: căutarea în curs nu mai răspunde la întrebarea de acum
+  cancelSearch()
   const origin = planOrigin.value, dest = planDest.value
   if (!origin || !dest || !props.allStations.length) return
   if (origin.lat === dest.lat && origin.lon === dest.lon) return
@@ -1215,6 +1232,7 @@ const searchRoutes = async () => {
                 originLon: origin.lon,
                 originName: origin.name,
                 fromMyLocation: origin.mine,
+                toMyLocation: dest.mine,
                 destLat: dest.lat,
                 destLon: dest.lon,
                 destName: dest.name,

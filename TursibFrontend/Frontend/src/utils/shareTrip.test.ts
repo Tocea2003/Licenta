@@ -23,6 +23,14 @@ describe('tripShareText', () => {
       'Tursib: A. Șaguna → Hornbach\n20:52 – 21:18 (26 min)\nLinia 1: 20:56 A. Șaguna → Hornbach')
   })
 
+  it('does not name the location of the sender as the destination either', () => {
+    const back = {
+      ...trip, originName: 'Hornbach', destName: 'Locația mea', fromMyLocation: false,
+      toMyLocation: true, alightingStation: { name: 'Gara' }
+    }
+    expect(tripShareText(back, { line: 'Linia', estimated: 'estimat' })).toContain('Tursib: Hornbach → Gara\n')
+  })
+
   it('marks another day and estimated times', () => {
     const text = tripShareText({ ...trip, estimated: true, fromMyLocation: false, originName: 'Gara' },
       { line: 'Linia', estimated: 'estimat', day: '25.12' })
