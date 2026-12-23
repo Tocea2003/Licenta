@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildItinerary, countForm, formatClock, parseWallClock, pickResults, toRequestDateTime, wallClockFrom,
-  type ApiSegment, type ItineraryInput
+  buildItinerary,
+  countForm,
+  formatClock,
+  parseWallClock,
+  pickResults,
+  toRequestDateTime,
+  wallClockFrom,
+  type ApiSegment,
+  type ItineraryInput,
+  toWallClock
 } from '@/utils/tripPlan'
 
 const at = (time: string) => wallClockFrom('2026-12-23', time)!
@@ -98,5 +106,25 @@ describe('tripPlan', () => {
 
   it('picks the Romanian plural form', () => {
     expect([1, 2, 19, 20, 101, 120].map(countForm)).toEqual(['One', 'Few', 'Few', 'Many', 'Few', 'Many'])
+  })
+})
+
+describe('toWallClock', () => {
+  it('reads the clock in Sibiu, whatever the device time zone', () => {
+    expect(toWallClock(new Date('2026-12-23T22:30:05Z'))).toBe(Date.UTC(2026, 11, 24, 0, 30, 5))
+    expect(toWallClock(new Date('2026-07-01T09:00:00Z'))).toBe(Date.UTC(2026, 6, 1, 12, 0, 0))
+  })
+})
+
+describe('pickResults for arrive-by', () => {
+  it('keeps the latest departures of an option, not the earliest', () => {
+    const trip = (departureAt: number) => ({
+      key: 'D-1',
+      trip: { type: 'direct' as const, departureAt, arrivalAt: departureAt + 5, boardingStation: { id: 1 }, alightingStation: { id: 2 } }
+    })
+    const candidates = [trip(10), trip(20), trip(30)]
+
+    expect(pickResults(candidates, { latest: true }).map(t => t.departureAt)).toEqual([20, 30])
+    expect(pickResults(candidates).map(t => t.departureAt)).toEqual([10, 20])
   })
 })

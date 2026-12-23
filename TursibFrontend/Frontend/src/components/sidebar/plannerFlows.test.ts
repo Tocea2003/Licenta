@@ -125,7 +125,7 @@ describe('departure board', () => {
 
   it('counts down, lets in later departures and keeps the data when a refresh fails', async () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 23, 20, 50, 0))
+    vi.setSystemTime(new Date('2026-12-23T20:50:00+02:00'))
     api.getStationSchedule.mockResolvedValueOnce([entry('20:53:00'), entry('21:51:00')])
     open()
     await wrapper.find('#panel-tab-schedule').trigger('click')

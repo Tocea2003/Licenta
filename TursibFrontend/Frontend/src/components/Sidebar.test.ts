@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import Sidebar from '@/components/Sidebar.vue'
@@ -176,5 +176,49 @@ describe('Sidebar trip results', () => {
     expect(wrapper.emitted('planSelected')).toHaveLength(1)
     expect(panel.find('.trip-head__duration').text()).toBe('14 min')
     expect(panel.findAll('.stop-time').map(time => time.text()).filter(Boolean)).toEqual(['10:05', '10:19', '10:19'])
+  })
+})
+
+describe('Sidebar left open across midnight', () => {
+  const at = (iso: string) => vi.setSystemTime(new Date(`${iso}+02:00`))
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    api.getRoutes.mockResolvedValue([])
+    api.calculateRouteAlternatives.mockResolvedValue([])
+    vi.mocked(fetchWalkingRoute).mockResolvedValue({
+      distanceM: 2100, durationS: 1500, geometry: [], steps: [], approximate: false
+    })
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    at('2026-12-23T23:50:00')
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('plans "leave now" for the new day, not for yesterday morning', async () => {
+    const wrapper = mount(Sidebar, { props: { allStations: stations } })
+    at('2026-12-24T00:05:00')
+    await searchGaraToCibin(wrapper)
+
+    expect(api.calculateRouteAlternatives).toHaveBeenCalledWith(
+      1, 2, { mode: 'departAt', dateTime: '2026-12-24T00:05:00.007' })
+    wrapper.unmount()
+  })
+
+  it('asks for the new day\'s timetable of the open departure board', async () => {
+    api.getStationSchedule.mockResolvedValue([])
+    const wrapper = mount(Sidebar, { props: { allStations: stations } })
+    await openTab(wrapper, 'schedule')
+    await wrapper.find('.field--search input').setValue('Gara')
+    await wrapper.find('.autocomplete-item').trigger('click')
+    await flushPromises()
+
+    at('2026-12-24T00:00:30')
+    vi.advanceTimersByTime(20_000)
+    await flushPromises()
+
+    expect(api.getStationSchedule).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 })
