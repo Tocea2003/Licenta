@@ -243,7 +243,7 @@
 
 <script setup lang="ts">
 
-import { ref, shallowRef, reactive, computed, onMounted, onActivated, onUnmounted, watch, nextTick, toRef } from 'vue'
+import { ref, shallowRef, computed, onMounted, onActivated, onUnmounted, watch, nextTick, toRef } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 
 import { LMap, LTileLayer } from '@vue-leaflet/vue-leaflet'
@@ -264,17 +264,21 @@ import BusCard from './map/BusCard.vue'
 import { useRouteLayer } from '@/composables/useRouteLayer'
 import { useBusSelection } from '@/composables/useBusSelection'
 import { useTimetableBuses } from '@/composables/useTimetableBuses'
-import { busCardModel, remainingEta, updatedText } from '@/utils/busCard'
 import { NO_INSETS, tripFitPadding, type Insets } from '@/utils/mapCamera'
 import { useMediaQuery, PHONE_QUERY } from '@/composables/useMediaQuery'
 import { useHomeLocation } from '@/composables/useHomeLocation'
 import { useFavoriteLines } from '@/composables/useFavoriteLines'
 import { filterBuses, type LineFilter } from '@/utils/busFilter'
+import { busesForMap } from '@/utils/mapBuses'
+import { useBusLayer } from '@/composables/useBusLayer'
+import { useBusCard } from '@/composables/useBusCard'
+import { useRouteCatalog } from '@/composables/useRouteCatalog'
+import { useMapLiveStatus } from '@/composables/useMapLiveStatus'
 import { OUT_OF_NETWORK_M } from '@/utils/nearby'
 import { SHEET_COLLAPSED_PX, SHEET_HALF_PX, type SheetSnap } from '@/utils/sheetSnap'
 import EnhancedSearch from './EnhancedSearch.vue'
 import NearbyStationsPanel from './NearbyStationsPanel.vue'
-import apiService, { type Station } from '@/services/apiService'
+import type { Station } from '@/services/apiService'
 import type { PlanResult } from './Sidebar.vue'
 import { useNotifications, checkBusNotifications } from '@/composables/useNotifications'
 import { authService } from '@/services/adminService'
@@ -283,10 +287,7 @@ import { useLanguage } from '@/composables/useLanguage'
 import { reverseGeocode } from '@/services/geocodingService'
 import { useFavorites } from '@/composables/useFavorites'
 import type { BusLocation, StationEta } from '@/types/bus'
-import { computeStationEtas, isStaleBus, selectVisibleBuses, timestampToMs } from '@/utils/liveBuses'
-import { escapeHtml } from '@/utils/busPopup'
-import { busCountKey, DELAYED_AFTER_SECONDS, deriveLiveStatus, formatAge } from '@/utils/mapStatus'
-import { useApiHealth } from '@/composables/useApiHealth'
+import { computeStationEtas } from '@/utils/liveBuses'
 import { useLiveBusesStore } from '@/stores/liveBuses'
 import { throttle } from '@/utils/throttle'
 import { haversineKm, type LatLngTuple } from '@/utils/geo'
@@ -406,11 +407,7 @@ watch(() => currentRoute.path, (newPath) => {
     nextTick(() => {
       if (map.value?.leafletObject) {
         map.value.leafletObject.invalidateSize()
-        // Re-attach bus layer if it was detached
-        if (!busLayerAdded && !showMultimodal.value && !showTransfer.value) {
-          busLayerGroup.addTo(map.value.leafletObject)
-          busLayerAdded = true
-        }
+        busLayer.ensureAttached()
       }
     })
   }
@@ -680,20 +677,16 @@ const userIsNearNetwork = computed(() => {
   )
 })
 
-// Autobuzele afișate pe hartă: în raza utilizatorului, cele de pe ruta selectată mereu incluse.
-// Pe telefon „Toate liniile” chiar le arată pe toate, iar celelalte filtre restrâng.
-const liveBuses = computed(() => {
-  const selectedRouteId = props.selectedRouteId ?? null
-  const visible = selectVisibleBuses(liveBusesStore.buses, {
-    userLocation: isPhone.value ? null : userLocation.value,
-    selectedRouteId,
-    showAll: isPhone.value || showAllBuses.value,
-  })
-  const shown = !isPhone.value ? visible : filterBuses(visible, lineFilter.value, mapFilterContext())
-  // autobuzul ales rămâne pe hartă chiar dacă filtrele l-ar ascunde
-  const chosen = selection.bus.value
-  return chosen && !shown.some(bus => bus.id === chosen.id) ? [...shown, chosen] : shown
-})
+// Autobuzele care primesc marker (vezi utils/mapBuses)
+const liveBuses = computed(() => busesForMap(liveBusesStore.buses, {
+  phone: isPhone.value,
+  userLocation: userLocation.value,
+  selectedRouteId: props.selectedRouteId ?? null,
+  showAll: showAllBuses.value,
+  filter: lineFilter.value,
+  context: mapFilterContext,
+  chosen: selection.bus.value
+}))
 
 const mapFilterContext = () => ({
   favoriteRouteIds: favoriteRouteIds.value,
@@ -701,104 +694,12 @@ const mapFilterContext = () => ({
   selectedRouteId: props.selectedRouteId ?? null,
 })
 
-// ========================
-// AUTOBUZE LIVE — markeri imperativi Leaflet
-// Când Firebase trimite o poziție nouă → setLatLng direct.
-// CSS transition 0.5s face glisarea vizuală. Simplu.
-// ========================
-const busLayerGroup = L.layerGroup()
-const busMarkerInstances = new Map<string, L.Marker>()
-let busLayerAdded = false
-
-// Semnătura vizuală a markerului: reconstruim iconița doar când se schimbă ceva vizibil,
-// altfel setIcon ar înlocui elementul DOM și ar întrerupe animația de deplasare.
-const busIconSignatures = new Map<string, string>()
-
-function busIcon(bus: BusLocation, state: 'normal' | 'highlighted' | 'dimmed' | 'selected', color: string, delayed: boolean): L.DivIcon {
-  const label = bus.routeNumber || String(bus.routeId)
-  const heading = typeof bus.heading === 'number' ? Math.round(bus.heading / 10) * 10 : null
-  const arrow = heading === null ? '' :
-    `<svg class="bus-pin__arrow" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${heading}deg)"><path d="M12 3l7 18-7-4-7 4z"/></svg>`
-  return L.divIcon({
-    className: `bus-marker-animated bus-marker--${state}${delayed ? ' bus-marker--delayed' : ''}`,
-    html: `<div class="bus-pin" style="--line:${color}">${arrow}<span>${escapeHtml(label)}</span></div>`,
-    iconSize: [0, 0],
-    iconAnchor: [0, 0]
-  })
-}
-
-function renderBusMarkers(buses: BusLocation[]) {
-  if (!map.value?.leafletObject) return
-  const leafletMap = map.value.leafletObject
-
-  if (!busLayerAdded && !showMultimodal.value && !showTransfer.value) {
-    busLayerGroup.addTo(leafletMap)
-    busLayerAdded = true
-  }
-
-  const currentIds = new Set<string>()
-  const activeRouteId = props.selectedRouteId
-
-  for (const bus of buses) {
-    currentIds.add(bus.id)
-    const isOnSelectedRoute = activeRouteId != null && bus.routeId === activeRouteId
-    const isSelected = bus.id === selection.selectedId.value
-    const state = isSelected ? 'selected' : isOnSelectedRoute ? 'highlighted' : activeRouteId != null ? 'dimmed' : 'normal'
-    const busColor = routeColors.value[bus.routeId] || '#5f6672'
-    const delayed = isStaleBus(bus, now.value, DELAYED_AFTER_SECONDS)
-    const signature = `${state}|${busColor}|${bus.routeNumber}|${delayed}|${typeof bus.heading === 'number' ? Math.round(bus.heading / 10) : '-'}`
-    let marker = busMarkerInstances.get(bus.id)
-    const zIndexOffset = isSelected ? 2000 : isOnSelectedRoute ? 1000 : 0
-
-    if (marker) {
-      marker.setLatLng([bus.latitude, bus.longitude])
-      if (busIconSignatures.get(bus.id) !== signature) {
-        marker.setIcon(busIcon(bus, state, busColor, delayed))
-        marker.setZIndexOffset(zIndexOffset)
-        busIconSignatures.set(bus.id, signature)
-      }
-    } else {
-      marker = L.marker([bus.latitude, bus.longitude], {
-        icon: busIcon(bus, state, busColor, delayed),
-        zIndexOffset,
-        keyboard: true,
-        title: `${t('busLine')} ${bus.routeNumber || bus.routeId}`
-      })
-      const id = bus.id
-      marker.on('click', () => selectBus(id))
-      marker.on('keypress', event => {
-        if ((event as L.LeafletKeyboardEvent).originalEvent.key === 'Enter') selectBus(id)
-      })
-      marker.addTo(busLayerGroup)
-      busMarkerInstances.set(bus.id, marker)
-      busIconSignatures.set(bus.id, signature)
-    }
-    syncBusTip(marker, isSelected ? bus : null)
-  }
-
-  for (const [id, marker] of busMarkerInstances) {
-    if (!currentIds.has(id)) {
-      marker.remove()
-      busMarkerInstances.delete(id)
-      busIconSignatures.delete(id)
-    }
-  }
-}
-
-watch(liveBuses, (buses) => {
-  renderBusMarkers(buses)
-}, { deep: true })
-
-watch(() => props.selectedRouteId, (routeId) => {
-  if (routeId != null) {
-    // Pe telefon strângem panoul ca linia să se vadă
-    if (isPhone.value) sheetSnap.value = 'collapsed'
-    if (selection.bus.value && selection.bus.value.routeId !== routeId) selection.deselect()
-  }
-  renderBusMarkers(liveBuses.value)
+watch(() => props.selectedRouteId, routeId => {
+  if (routeId == null) return
+  // Pe telefon strângem panoul ca linia să se vadă
+  if (isPhone.value) sheetSnap.value = 'collapsed'
+  if (selection.bus.value && selection.bus.value.routeId !== routeId) selection.deselect()
 })
-
-watch(selection.selectedId, () => renderBusMarkers(liveBuses.value))
 
 const selectBus = (id: string) => {
   pinnedLocation.value = null
@@ -806,82 +707,43 @@ const selectBus = (id: string) => {
   selection.select(id)
 }
 
-/** Eticheta „Sosește în … în N min” lângă autobuzul ales, doar cu un ETA real și proaspăt. */
-function syncBusTip(marker: L.Marker, bus: BusLocation | null) {
-  const eta = bus ? remainingEta(bus, Date.now()) : null
-  if (!bus || !eta) {
-    marker.unbindTooltip()
-    return
-  }
-  const text = escapeHtml(t('liveArrivesAt', '', { stop: bus.nextStationName!, eta }))
-  if (marker.getTooltip()) marker.setTooltipContent(text)
-  else marker.bindTooltip(text, { permanent: true, direction: 'top', offset: [0, -18], className: 'bus-tip', opacity: 1 })
-}
+// Culorile și numerele liniilor; aceeași cerere verifică și serverul
+const { routeColors, routeNumbers, apiState, checkApi, needsReload } =
+  useRouteCatalog(() => props.allStations?.length ?? 0)
+const reloadPage = () => window.location.reload()
 
-// Toggle vizibilitate: ascunde autobuzele pentru direcții multimodale/transfer/alternative
-watch([showMultimodal, showTransfer, showAlternatives], ([multi, transfer, alternatives]) => {
-  if (!map.value?.leafletObject) return
-  if (multi || transfer || alternatives) {
-    selection.deselect()
-    busLayerGroup.removeFrom(map.value.leafletObject)
-    busLayerAdded = false
-  } else {
-    busLayerGroup.addTo(map.value.leafletObject)
-    busLayerAdded = true
-    renderBusMarkers(liveBuses.value)
-  }
+// Prospețimea datelor live și ceasurile hărții
+const { now, secondNow, liveStatus, hasLivePositions, statusText } = useMapLiveStatus({
+  store: liveBusesStore,
+  selectedRouteId: () => props.selectedRouteId ?? null,
+  routeNumbers,
+  apiState,
+  checkApi
 })
 
-const routeStops = reactive(new Map<number, Station[]>())
-
-/** Stațiile liniei, pentru direcție și „apoi” din card. Un eșec se reîncearcă la următoarea alegere. */
-const loadRouteStops = async (routeId: number) => {
-  if (routeStops.has(routeId)) return
-  try {
-    routeStops.set(routeId, await apiService.getRouteStations(routeId))
-  } catch {
-    // fără lista de stații cardul arată doar următoarea stație
-  }
-}
-watch(() => selection.bus.value?.routeId, routeId => {
-  if (routeId != null) void loadRouteStops(routeId)
+// Markerii autobuzelor live (Leaflet imperativ, pentru animație lină)
+const busLayer = useBusLayer({
+  map: () => map.value?.leafletObject,
+  buses: liveBuses,
+  selectedRouteId: () => props.selectedRouteId ?? null,
+  selectedId: selection.selectedId,
+  routeColors,
+  now,
+  showMultimodal: () => showMultimodal.value,
+  showTransfer: () => showTransfer.value,
+  showAlternatives: () => showAlternatives.value,
+  onSelect: selectBus,
+  onHidden: () => selection.deselect(),
+  t
 })
 
-const getStatusLabel = (status: string | undefined): string => {
-  switch (status) {
-    case 'at_station': return t('atStation')
-    case 'approaching': return t('approachingStation')
-    case 'departing': return t('departingStation')
-    default: return t('inTransit')
-  }
-}
-
-const busCard = computed(() => {
-  const bus = selection.bus.value
-  if (!bus) return null
-  // „Apoi” doar pentru fluxul Firebase (simulatorul parcurge lista de stații a liniei în ordine)
-  const stops = liveBusesStore.source === 'firebase' ? routeStops.get(bus.routeId) ?? [] : []
-  const model = busCardModel(bus, secondNow.value, stops)
-  const seenAt = timestampToMs(bus.timestamp)
-  const direction = model.destination
-    ? t('mapTowards', '', { name: model.destination })
-    : bus.directionId == null ? '' : bus.directionId === 1 ? t('returnDirection') : t('forwardDirection')
-  return {
-    line: bus.routeNumber || String(bus.routeId),
-    color: routeColors.value[bus.routeId] || '#5f6672',
-    routeName: bus.routeName || '',
-    direction,
-    status: getStatusLabel(bus.status),
-    model,
-    updated: seenAt === null ? '' : updatedText(seenAt, secondNow.value, currentLanguage.value, t)
-  }
-})
-
-// Cleanup la unmount
-onUnmounted(() => {
-  busMarkerInstances.forEach(m => m.remove())
-  busMarkerInstances.clear()
-  busLayerGroup.clearLayers()
+const busCard = useBusCard({
+  bus: selection.bus,
+  source: () => liveBusesStore.source,
+  now: secondNow,
+  routeColors,
+  language: () => currentLanguage.value,
+  t
 })
 
 // ========================
@@ -930,40 +792,6 @@ const center = ref<[number, number]>([45.7970, 24.1523])
 
 const zoom = ref(13)
 
-// Mapare culori pentru fiecare traseu (încărcat dinamic din API)
-const routeColors = ref<Record<number, string>>({})
-
-// Numerele liniilor, pentru eticheta traseului afișat
-const routeNumbers = ref<Record<number, string>>({})
-
-// Culorile din cache apar imediat; răspunsul API le actualizează
-try {
-  const cachedColors = localStorage.getItem('routeColors.v2')
-  if (cachedColors) routeColors.value = JSON.parse(cachedColors)
-} catch {
-  // cache stricat: așteptăm API-ul
-}
-
-// Același apel verifică și dacă serverul răspunde
-const { state: apiState, hadFailure: apiHadFailure, check: checkApi } = useApiHealth(async () => {
-  const routes = await apiService.getRoutes()
-  const colors: Record<number, string> = {}
-  const numbers: Record<number, string> = {}
-  for (const route of routes) {
-    if (route.color) colors[route.id] = route.color
-    numbers[route.id] = route.routeNumber
-  }
-  routeColors.value = colors
-  routeNumbers.value = numbers
-  localStorage.setItem('routeColors.v2', JSON.stringify(colors))
-})
-
-// Stațiile vin din HomeView; dacă au eșuat cât serverul era oprit, doar o reîncărcare le aduce
-const needsReload = computed(() =>
-  apiState.value === 'ok' && apiHadFailure.value && (props.allStations?.length ?? 0) === 0
-)
-const reloadPage = () => window.location.reload()
-
 onMounted(() => {
   delete (L.Icon.Default.prototype as any)._getIconUrl
   L.Icon.Default.mergeOptions({
@@ -972,98 +800,11 @@ onMounted(() => {
     shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
   })
 
-  void checkApi()
-
   // Hartă ready imediat
   setTimeout(() => {
     isReady.value = true
   }, 50)
 })
-
-// ========================
-// STAREA DATELOR LIVE
-// ========================
-const now = ref(Date.now())
-/** ceasul de o secundă pentru „actualizat acum N s” (markerii rămân pe cel de 5 s) */
-const secondNow = ref(Date.now())
-let secondTimer: ReturnType<typeof setInterval> | null = null
-const online = ref(navigator.onLine)
-/** după câteva secunde fără date încetăm să spunem „se conectează” */
-const liveSettled = ref(false)
-let clockTimer: ReturnType<typeof setInterval> | null = null
-let settleTimer: ReturnType<typeof setTimeout> | null = null
-
-const updateOnline = () => {
-  online.value = navigator.onLine
-  if (online.value && apiState.value === 'down') void checkApi()
-}
-
-onMounted(() => {
-  clockTimer = setInterval(() => { now.value = Date.now() }, 5000)
-  secondTimer = setInterval(() => { if (!document.hidden) secondNow.value = Date.now() }, 1000)
-  settleTimer = setTimeout(() => { liveSettled.value = true }, 6000)
-  window.addEventListener('online', updateOnline)
-  window.addEventListener('offline', updateOnline)
-})
-onUnmounted(() => {
-  if (clockTimer) clearInterval(clockTimer)
-  if (secondTimer) clearInterval(secondTimer)
-  if (settleTimer) clearTimeout(settleTimer)
-  window.removeEventListener('online', updateOnline)
-  window.removeEventListener('offline', updateOnline)
-})
-
-const liveStatus = computed(() => deriveLiveStatus({
-  online: online.value,
-  connected: liveBusesStore.connected,
-  busCount: liveBusesStore.buses.length,
-  newestAt: liveBusesStore.latestPositionAt,
-  // `now` bate la 5 s; o poziție mai nouă decât el nu trebuie să pară din viitor
-  now: Math.max(now.value, liveBusesStore.latestPositionAt ?? 0),
-  settled: liveSettled.value
-}))
-
-const hasLivePositions = computed(() => liveStatus.value === 'live' || liveStatus.value === 'delayed')
-
-const busCountText = (count: number) =>
-  t(busCountKey(count, currentLanguage.value), '', { count })
-
-const statusText = computed((): { title: string; detail: string } => {
-  const latest = liveBusesStore.latestPositionAt
-  const lastSeen = latest === null
-    ? ''
-    : t('mapLastPosition', '', { age: formatAge(now.value - latest, currentLanguage.value) })
-
-  switch (liveStatus.value) {
-    case 'live':
-    case 'delayed': {
-      const routeId = props.selectedRouteId
-      let detail = busCountText(liveBusesStore.buses.length)
-      const updated = latest === null
-        ? ''
-        : updatedText(latest, secondNow.value, currentLanguage.value, t)
-      if (routeId != null) {
-        const line = routeNumbers.value[routeId] ?? String(routeId)
-        const onLine = liveBusesStore.buses.filter(bus => bus.routeId === routeId).length
-        detail = onLine > 0
-          ? t('mapOnLine', '', { line, buses: busCountText(onLine) })
-          : t('mapNoneOnLine', '', { line })
-      }
-      return liveStatus.value === 'live'
-        ? { title: t('mapStatusLive'), detail: [updated, detail].filter(Boolean).join(' · ') }
-        : { title: t('mapStatusDelayed'), detail: lastSeen }
-    }
-    case 'stale': return { title: t('mapStatusStale'), detail: lastSeen }
-    case 'empty': return { title: t('mapStatusEmpty'), detail: t('mapStatusEmptyDetail') }
-    case 'offline': return { title: t('mapStatusOffline'), detail: t('mapStatusOfflineDetail') }
-    case 'disconnected': return { title: t('mapStatusDisconnected'), detail: t('mapStatusDisconnectedDetail') }
-    default: return { title: t('mapStatusConnecting'), detail: '' }
-  }
-})
-
-// Vârsta pozițiilor se schimbă și fără evenimente noi: actualizăm markerii și popup-ul deschis
-watch(now, () => renderBusMarkers(liveBuses.value))
-watch(routeColors, () => renderBusMarkers(liveBuses.value))
 
 // Traseul ales folosește culoarea reală a liniei, ca eticheta și autobuzele
 const effectiveRouteColor = computed(() =>
