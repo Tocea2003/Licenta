@@ -26,11 +26,11 @@ const openPlanner = () => {
   })
 }
 
-// „Plecări” e tabul de orar al panoului. Sidebar nu îl expune, deci apăsăm butonul tabului.
+// „Plecări” e tabul de orar al panoului
 const openDepartures = () => {
   sidebarVisible.value = true
   nextTick(() => {
-    document.getElementById('panel-tab-schedule')?.click()
+    sidebarRef.value?.openScheduleTab()
   })
 }
 
