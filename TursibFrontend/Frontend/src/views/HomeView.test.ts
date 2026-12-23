@@ -28,4 +28,41 @@ describe('HomeView', () => {
     expect(router.currentRoute.value.query).toEqual({})
     wrapper.unmount()
   })
+
+  it('keeps the map usable next to a page, with the planner behind it inert', async () => {
+    const page = { template: '<div />' }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', component: page }, { path: '/settings', component: page }],
+    })
+    await router.push('/settings')
+    const wrapper = mount(HomeView, {
+      global: { plugins: [router, createPinia()], stubs: { MapView: true, BottomNav: true } },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('aside.sidebar').attributes('inert')).toBeDefined()
+    expect(wrapper.find('.app-container--page').exists()).toBe(true)
+
+    await router.push('/')
+    await flushPromises()
+    expect(wrapper.find('aside.sidebar').attributes('inert')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('opens the routes tab for a line picked in the top bar', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
+    await router.push('/')
+    const wrapper = mount(HomeView, {
+      attachTo: document.body,
+      global: { plugins: [router, createPinia()], stubs: { MapView: true, BottomNav: true } },
+    })
+
+    ;(wrapper.vm as unknown as { showLine: (id: number) => void }).showLine(7)
+    await flushPromises()
+
+    expect(wrapper.find('#panel-tab-routes').attributes('aria-selected')).toBe('true')
+    expect((wrapper.vm as unknown as { activeTab: string }).activeTab).toBe('routes')
+    wrapper.unmount()
+  })
 })

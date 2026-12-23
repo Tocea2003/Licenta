@@ -893,10 +893,26 @@ const dictionary: Dictionary = {
   stnChange: { ro: 'Schimbă', en: 'Change' },
   stnChangeTicket: { ro: 'Schimbă tipul biletului', en: 'Change ticket type' },
   stnAlerts: { ro: 'Alerte', en: 'Alerts' },
-  stnEdit: { ro: 'Editează', en: 'Edit' }
+  stnEdit: { ro: 'Editează', en: 'Edit' },
+  shellSearchPlaceholder: { ro: 'Caută stație, linie sau adresă', en: 'Search a stop, line or address' },
+  shellSearchResults: { ro: 'Rezultatele căutării', en: 'Search results' },
+  shellSearchClear: { ro: 'Șterge căutarea', en: 'Clear search' },
+  shellLines: { ro: 'Linii', en: 'Lines' },
+  shellLiveOne: { ro: '{n} autobuz live', en: '{n} live bus' },
+  shellLiveFew: { ro: '{n} autobuze live', en: '{n} live buses' },
+  shellLiveMany: { ro: '{n} de autobuze live', en: '{n} live buses' },
+  shellLiveNone: { ro: 'Niciun autobuz live', en: 'No live buses' }
 }
 
 const germanOverrides: Record<string, string> = {
+  shellSearchPlaceholder: 'Haltestelle, Linie oder Adresse suchen',
+  shellSearchResults: 'Suchergebnisse',
+  shellSearchClear: 'Suche löschen',
+  shellLines: 'Linien',
+  shellLiveOne: '{n} Bus live',
+  shellLiveFew: '{n} Busse live',
+  shellLiveMany: '{n} Busse live',
+  shellLiveNone: 'Keine Busse live',
   homeSelectedLine: 'Ausgewählte Linie:',
   homeSearchPlaceholder: 'Wohin?',
   homeAccount: 'Mein Konto',

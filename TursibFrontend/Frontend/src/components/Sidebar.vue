@@ -1246,7 +1246,13 @@ const setPlanDestination = (location: { lat: number; lon: number; name: string }
   destSuggestions.value = []
 }
 
-defineExpose({ openPlanTab, openScheduleTab, setPlanOrigin, setPlanDestination })
+/** Deschide o linie din căutarea barei de sus (fără s-o închidă dacă e deja aleasă). */
+const openRoute = (routeId: number) => {
+  activeTab.value = 'routes'
+  if (selectedRouteId.value !== routeId) void selectRoute(routeId)
+}
+
+defineExpose({ activeTab, openPlanTab, openScheduleTab, openRoute, setPlanOrigin, setPlanDestination })
 </script>
 
 <style scoped>
@@ -2013,6 +2019,29 @@ defineExpose({ openPlanTab, openScheduleTab, setPlanOrigin, setPlanDestination }
     color: var(--bg-primary);
     box-shadow: none;
   }
+}
+
+/* ===== ECRAN LAT ===== */
+/* Marca și starea live sunt în bara de sus a aplicației */
+@media (min-width: 768px) {
+  .sidebar-header {
+    display: none;
+  }
+
+  .tab-bar {
+    padding-top: 12px;
+  }
+}
+
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .tab-content > *,
+  .plan-outcome > * {
+    animation: tab-rise 0.2s ease-out;
+  }
+}
+
+@keyframes tab-rise {
+  from { opacity: 0; transform: translateY(8px); }
 }
 
 /* Telefoane foarte înguste: doar textul în file */
