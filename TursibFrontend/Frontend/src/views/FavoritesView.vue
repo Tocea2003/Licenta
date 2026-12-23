@@ -1,6 +1,6 @@
 <template>
   <div class="pg-body">
-    <PageHeader :title="t('favLocationsTitle')" :subtitle="t('favLocationsSubtitle')" :icon="Heart" />
+    <PageHeader :title="t('favorites')" :subtitle="t('favLocationsSubtitle')" />
 
     <p
       v-if="notificationMessage"
@@ -32,18 +32,6 @@
     />
 
     <template v-else>
-      <div class="quick-add">
-        <button v-if="!homeFavorite" type="button" class="quick-btn" @click="openAddDialog('home')">
-          <Home :size="18" aria-hidden="true" />{{ t('addHome') }}
-        </button>
-        <button v-if="!workFavorite" type="button" class="quick-btn" @click="openAddDialog('work')">
-          <Briefcase :size="18" aria-hidden="true" />{{ t('addWork') }}
-        </button>
-        <button type="button" class="quick-btn quick-btn--primary" @click="openAddDialog('custom')">
-          <Plus :size="18" aria-hidden="true" />{{ t('addNewLocation') }}
-        </button>
-      </div>
-
       <ul v-if="orderedFavorites.length > 0" class="favorites-list">
         <li v-for="favorite in orderedFavorites" :key="favorite.id" class="favorite-item pg-card">
           <button type="button" class="favorite-main" @click="navigateToFavorite(favorite)">
@@ -54,29 +42,42 @@
               <span class="favorite-name">{{ favorite.name }}</span>
               <span class="favorite-address">{{ favorite.address }}</span>
             </span>
+            <MapIcon :size="18" class="favorite-go" aria-hidden="true" />
           </button>
           <div class="favorite-actions">
             <button
               type="button"
-              class="icon-btn"
+              class="action-btn"
               :disabled="notifyingFavoriteId === favorite.id"
               :title="t('enableAlertsForStation')"
-              :aria-label="`${t('enableAlertsForStation')}: ${favorite.name}`"
+              :aria-label="`${t('stnAlerts')}: ${favorite.name}`"
               @click="enableNotificationsForFavorite(favorite)"
             >
-              <Bell :size="18" aria-hidden="true" />
+              <Bell :size="16" aria-hidden="true" />{{ t('stnAlerts') }}
             </button>
-            <button type="button" class="icon-btn" :aria-label="`${t('editLocation')}: ${favorite.name}`" @click="editFavorite(favorite)">
-              <Pencil :size="18" aria-hidden="true" />
+            <button type="button" class="action-btn" :aria-label="`${t('editLocation')}: ${favorite.name}`" @click="editFavorite(favorite)">
+              <Pencil :size="16" aria-hidden="true" />{{ t('stnEdit') }}
             </button>
-            <button type="button" class="icon-btn icon-btn--danger" :aria-label="`${t('delete')}: ${favorite.name}`" @click="confirmDelete(favorite)">
-              <Trash2 :size="18" aria-hidden="true" />
+            <button type="button" class="action-btn action-btn--danger" :aria-label="`${t('delete')}: ${favorite.name}`" @click="confirmDelete(favorite)">
+              <Trash2 :size="16" aria-hidden="true" />{{ t('delete') }}
             </button>
           </div>
         </li>
       </ul>
 
       <PageState v-else :icon="MapPin" :title="t('noSavedLocations')" :message="t('addFrequentLocations')" />
+
+      <div class="quick-add">
+        <button v-if="!homeFavorite" type="button" class="quick-tile" @click="openAddDialog('home')">
+          <Home :size="20" aria-hidden="true" />{{ t('addHome') }}
+        </button>
+        <button v-if="!workFavorite" type="button" class="quick-tile" @click="openAddDialog('work')">
+          <Briefcase :size="20" aria-hidden="true" />{{ t('addWork') }}
+        </button>
+        <button type="button" class="btn btn-lg pg-btn-ink quick-new" @click="openAddDialog('custom')">
+          <Plus :size="18" aria-hidden="true" />{{ t('addNewLocation') }}
+        </button>
+      </div>
     </template>
 
     <!-- Adaugă / editează -->
@@ -157,7 +158,7 @@ import { useFavorites, type FavoriteLocation } from '@/composables/useFavorites'
 import { useLanguage } from '@/composables/useLanguage'
 import apiService from '@/services/apiService'
 import { enableNotifications } from '@/composables/useNotifications'
-import { Bell, Briefcase, Heart, Home, LogIn, MapPin, Pencil, Plus, Trash2, WifiOff } from 'lucide-vue-next'
+import { Bell, Briefcase, Home, LogIn, Map as MapIcon, MapPin, Pencil, Plus, Trash2, WifiOff } from 'lucide-vue-next'
 import PageHeader from '@/components/page/PageHeader.vue'
 import PageSkeleton from '@/components/page/PageSkeleton.vue'
 import PageState from '@/components/page/PageState.vue'
@@ -435,39 +436,44 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
 
 <style scoped>
 .quick-add {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.quick-btn {
-  display: inline-flex;
-  align-items: center;
+.quick-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-full);
+  padding: 14px;
+  border: 1px dashed var(--border-secondary);
+  border-radius: var(--radius-lg);
   background: var(--bg-primary);
   color: var(--text-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: var(--fw-bold);
+  text-align: left;
   cursor: pointer;
 }
 
-.quick-btn:hover {
+/* Când rămâne o singură casetă (Casă sau Serviciu), ocupă tot rândul */
+.quick-tile:first-child:nth-last-child(2) {
+  grid-column: 1 / -1;
+}
+
+.quick-tile:hover {
   background: var(--bg-tertiary);
 }
 
-.quick-btn--primary {
-  background: var(--accent-primary);
-  border-color: var(--accent-primary);
-  color: var(--text-on-accent);
+.quick-tile:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
 }
 
-.quick-btn--primary:hover {
-  background: var(--accent-primary-hover);
+.quick-new {
+  grid-column: 1 / -1;
 }
 
 .favorites-list {
@@ -476,26 +482,17 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.favorite-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 6px 6px 8px;
+  gap: 10px;
 }
 
 .favorite-main {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
-  padding: 4px;
+  min-height: 68px;
+  padding: 12px 14px;
   border: none;
-  border-radius: var(--radius-md);
   background: none;
   color: var(--text-primary);
   font: inherit;
@@ -507,16 +504,17 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
   text-decoration: underline;
 }
 
-.favorite-main:focus-visible {
+.favorite-main:focus-visible,
+.action-btn:focus-visible {
   outline: none;
-  box-shadow: var(--ring-focus);
+  box-shadow: inset var(--ring-focus);
 }
 
 .favorite-icon {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  border-radius: var(--radius-md);
+  border-radius: 12px;
   background: var(--bg-tertiary);
   color: var(--text-primary);
   display: flex;
@@ -531,13 +529,14 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
 }
 
 .favorite-info {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
 .favorite-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: var(--fw-bold);
 }
 
@@ -549,35 +548,45 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
   text-overflow: ellipsis;
 }
 
-.favorite-actions {
-  display: flex;
-  gap: 2px;
+.favorite-go {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
 }
 
-.icon-btn {
-  width: 40px;
-  height: 40px;
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  display: flex;
+/* Acțiunile stau sub linia punctată, ca pe un talon */
+.favorite-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px dashed var(--border-primary);
+}
+
+.action-btn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: var(--fw-bold);
   cursor: pointer;
 }
 
-.icon-btn:hover:not(:disabled) {
+.action-btn:hover:not(:disabled) {
   background: var(--bg-tertiary);
   color: var(--text-primary);
 }
 
-.icon-btn--danger:hover:not(:disabled) {
+.action-btn--danger:hover:not(:disabled) {
   background: var(--color-danger-soft);
   color: var(--color-danger);
 }
 
-.icon-btn:disabled {
+.action-btn:disabled {
   opacity: 0.5;
 }
 
@@ -666,13 +675,13 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
 
 .icon-picker {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
   gap: 6px;
 }
 
 .icon-option {
   aspect-ratio: 1;
-  min-height: 40px;
+  min-height: 44px;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--bg-primary);

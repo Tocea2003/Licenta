@@ -873,6 +873,27 @@ const dictionary: Dictionary = {
   homeFavoritesError: { ro: 'Nu am putut afla liniile favorite.', en: 'Favourite lines could not be loaded.' },
   homeFavoritesEmptyHere: { ro: 'Nicio plecare a liniilor favorite în apropiere.', en: 'No favourite line departs nearby.' },
   homeSelectedLine: { ro: 'Linia selectată:', en: 'Selected line:' }
+  stnToward: { ro: 'Spre {places}', en: 'Towards {places}' },
+  stnAnd: { ro: ' și ', en: ' and ' },
+  stnOneLine: { ro: 'o linie', en: '1 line' },
+  stnFilterLines: { ro: 'Filtrează liniile', en: 'Filter lines' },
+  stnInFavorites: { ro: 'Stația este în favorite', en: 'Station is in your favorites' },
+  stnLiveArrivals: { ro: 'Autobuze care urmează să ajungă', en: 'Buses arriving next' },
+  stnLive: { ro: 'live', en: 'live' },
+  stnNextStopHere: { ro: 'următoarea oprire', en: 'next stop' },
+  stnApproaching: { ro: 'se apropie', en: 'arriving' },
+  stnOccupancy_low: { ro: 'locuri libere', en: 'seats available' },
+  stnOccupancy_medium: { ro: 'puțin aglomerat', en: 'fairly busy' },
+  stnOccupancy_high: { ro: 'aglomerat', en: 'crowded' },
+  stnInTime: { ro: 'în {time}', en: 'in {time}' },
+  stnShowTimetable: { ro: 'Vezi orarul complet al stației', en: 'See the full station timetable' },
+  stnHideTimetable: { ro: 'Ascunde orarul complet', en: 'Hide the full timetable' },
+  stnAllDaysNote: { ro: 'Orele din toate zilele de circulație (lucrătoare, weekend, sărbători), nu doar de azi.', en: 'Times from all service days (weekdays, weekends, holidays), not only today.' },
+  stnActiveTicket: { ro: 'Bilet activ', en: 'Active ticket' },
+  stnChange: { ro: 'Schimbă', en: 'Change' },
+  stnChangeTicket: { ro: 'Schimbă tipul biletului', en: 'Change ticket type' },
+  stnAlerts: { ro: 'Alerte', en: 'Alerts' },
+  stnEdit: { ro: 'Editează', en: 'Edit' }
 }
 
 const germanOverrides: Record<string, string> = {
@@ -1728,7 +1749,28 @@ const germanOverrides: Record<string, string> = {
   pageGuest: 'Gast',
   pageGuestDesc: 'Melde dich an für Favoriten und Fahrkarten.',
   pageSignedIn: 'Angemeldet',
-  pageNotifBlocked: 'Benachrichtigungen sind blockiert. Erlaube sie in den Browsereinstellungen.'
+  pageNotifBlocked: 'Benachrichtigungen sind blockiert. Erlaube sie in den Browsereinstellungen.',
+  stnToward: 'Richtung {places}',
+  stnAnd: ' und ',
+  stnOneLine: '1 Linie',
+  stnFilterLines: 'Linien filtern',
+  stnInFavorites: 'Haltestelle ist in deinen Favoriten',
+  stnLiveArrivals: 'Als Nächstes eintreffende Busse',
+  stnLive: 'live',
+  stnNextStopHere: 'nächster Halt',
+  stnApproaching: 'kommt an',
+  stnOccupancy_low: 'Plätze frei',
+  stnOccupancy_medium: 'etwas voll',
+  stnOccupancy_high: 'voll',
+  stnInTime: 'in {time}',
+  stnShowTimetable: 'Vollständigen Haltestellenfahrplan anzeigen',
+  stnHideTimetable: 'Vollständigen Fahrplan ausblenden',
+  stnAllDaysNote: 'Zeiten aller Betriebstage (Werktage, Wochenende, Feiertage), nicht nur von heute.',
+  stnActiveTicket: 'Aktive Fahrkarte',
+  stnChange: 'Ändern',
+  stnChangeTicket: 'Fahrkartentyp ändern',
+  stnAlerts: 'Alarme',
+  stnEdit: 'Bearbeiten'
 }
 
 const setLanguage = (language: Language) => {

@@ -60,6 +60,16 @@
 .pg-notice--success { background: var(--color-success-soft); color: var(--color-success); border-color: var(--color-success); }
 .pg-notice--info { background: var(--bg-tertiary); color: var(--text-primary); border-color: var(--border-primary); }
 
+/* Butonul principal închis (cerneală) */
+.pg-btn-ink,
+a.pg-btn-ink:hover {
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  text-decoration: none;
+}
+
+.pg-btn-ink:hover { opacity: 0.9; }
+
 /* Eroare de validare sub un câmp */
 .pg-field-error {
   font-size: 13px;
@@ -76,3 +86,37 @@
 a.btn:hover { text-decoration: none; }
 a.btn-primary:hover { color: var(--text-on-accent); }
 a.btn-secondary:hover { color: var(--text-primary); }
+
+/* Pagina stației: banda închisă continuă peste antetul panoului,
+   iar butoanele stației urcă pe același rând cu „închide”. */
+:root { --stn-band: #16181d; }
+.dark { --stn-band: #23262e; }
+
+.panel-sheet:has(.station-page) > .panel-header {
+  background: var(--stn-band);
+  border-bottom-color: transparent;
+}
+
+.panel-sheet:has(.station-page) > .panel-header .panel-handle { background: #4a4f5a; }
+.panel-sheet:has(.station-page) > .panel-header .panel-title { color: #fff; }
+
+.panel-sheet:has(.station-page) > .panel-header .panel-close {
+  border: 1px solid #3a3e48;
+  border-radius: 12px;
+  background: transparent;
+  color: #fff;
+}
+
+.panel-sheet:has(.station-page) > .panel-header .panel-close:hover { background: #2b2e36; }
+
+.panel-sheet:has(.station-page) .station-page > header { padding-top: 0; }
+
+.panel-sheet:has(.station-page) .stn-actions {
+  position: relative;
+  z-index: 6;
+  margin-top: -50px;
+  padding-right: 52px;
+  pointer-events: none;
+}
+
+.panel-sheet:has(.station-page) .stn-actions > button { pointer-events: auto; }
