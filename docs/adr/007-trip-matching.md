@@ -92,3 +92,10 @@ folosit de planner și de simulator. Fără EF, fără IO, fără stare externă
   cursa curentă; pentru un candidat cu alt shape căutăm tot traseul, ceea ce e mai scump. La
   frecvență foarte mare ar putea fi nevoie de un index spațial pe segmente (vezi și ADR-004).
 - (−) Simplificarea de peste 24:00 lasă o fereastră scurtă de noapte neacoperită până în 3D.
+
+## Completare 2026-12-23: cursele de după miezul nopții
+
+Matcher-ul rămâne cu o singură rețea pe apel. Twin-ul din backend alege însă ziua (`ServiceDayResolver`): în primele
+3 ore de după miezul nopții, dacă linia mai are o cursă de ieri în desfășurare și nicio cursă de azi scadentă,
+potrivește pe rețeaua de ieri, cu secunde peste 86 400. Twin-ul reține data de serviciu, folosită în predicții și în
+`start_date` din GTFS-Realtime. În feed-ul din 16 decembrie sunt 3 astfel de curse din 2451.

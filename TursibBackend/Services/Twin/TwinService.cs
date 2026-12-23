@@ -42,7 +42,8 @@ public sealed class TwinService : BackgroundService
     private readonly BunchingRecorder _recorder;
     private readonly ControlCoordinator? _control;   // null unless Control:Enabled
     private readonly BunchingDetector _bunching;
-    private readonly TripMatcher _matcher = new(new MatcherOptions());
+    private readonly MatcherOptions _matcherOptions = new();
+    private readonly TripMatcher _matcher;
     private readonly Dictionary<string, Ring> _trajectories = new(StringComparer.Ordinal);
 
     public TwinService(
@@ -69,6 +70,7 @@ public sealed class TwinService : BackgroundService
         _recorder = recorder;
         _metrics = metrics;
         _bunching = new BunchingDetector(_options.ToBunchingOptions());
+        _matcher = new TripMatcher(_matcherOptions);
         _logger = logger;
     }
 
@@ -95,8 +97,12 @@ public sealed class TwinService : BackgroundService
             var started = Stopwatch.GetTimestamp();
             try
             {
-                var network = await _networks.GetAsync(_clock.Today(), stoppingToken);
-                _state.SetNetwork(network);
+                var (today, sec) = _clock.At(DateTimeOffset.UtcNow);
+                var network = await _networks.GetAsync(today, stoppingToken);
+                var previous = sec < ServiceDayResolver.LateHorizonSec
+                    ? await _networks.GetAsync(today.AddDays(-1), stoppingToken)
+                    : null;
+                _state.SetNetwork(network, previous);
 
                 // Drain everything queued since the last tick and match it against today's network.
                 while (_queue.Reader.TryRead(out var position))
@@ -106,7 +112,8 @@ public sealed class TwinService : BackgroundService
 
                 var now = DateTimeOffset.UtcNow;
                 if (_control is not null)
-                    await _control.EvaluateAsync(network, _state.Snapshot(), now, stoppingToken);
+                    await _control.EvaluateAsync(network,
+                        _state.Snapshot().Where(t => t.ServiceDate == network?.ServiceDate).ToList(), now, stoppingToken);
 
                 if (network is not null && (now - lastBunching).TotalSeconds >= _options.BunchingEvaluateEverySec - 0.5)
                 {
@@ -169,6 +176,14 @@ public sealed class TwinService : BackgroundService
         if (net is null)
             return;
 
+        if (serviceSec < ServiceDayResolver.LateHorizonSec
+            && _networks.GetAsync(date.AddDays(-1)).GetAwaiter().GetResult() is { } yesterday
+            && ServiceDayResolver.BelongsToPreviousDay(net, yesterday, position.RouteId, serviceSec, _matcherOptions))
+        {
+            net = yesterday;
+            serviceSec += 86_400;
+        }
+
         _metrics.PositionEvaluated(position.Timestamp);
         var obs = new VehicleObservation(
             position.VehicleId,
@@ -183,7 +198,7 @@ public sealed class TwinService : BackgroundService
         var match = _matcher.Update(obs, net, serviceSec);
 
         var trajectory = SampleTrajectory(position, match);
-        _state.Update(new VehicleTwin(position, match, trajectory));
+        _state.Update(new VehicleTwin(position, match, trajectory, net.ServiceDate));
     }
 
     private IReadOnlyList<TrajectorySample> SampleTrajectory(VehiclePosition position, TripMatch? match)
@@ -247,6 +262,8 @@ public sealed class TwinService : BackgroundService
         {
             var unix = now.ToUnixTimeSeconds();
             var samples = HeadwayEvaluator.Compute(_state.Snapshot(), network, unix, _options.HeadwayMaxAgeSec);
+            if (_state.PreviousNetwork is { } previous) // the last buses of yesterday pair among themselves
+                samples = [.. samples, .. HeadwayEvaluator.Compute(_state.Snapshot(), previous, unix, _options.HeadwayMaxAgeSec)];
             var episodes = _bunching.Evaluate(samples, unix);
             _metrics.SetOpenEpisodes(_bunching.OpenCount);
 

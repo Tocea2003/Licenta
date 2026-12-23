@@ -35,7 +35,8 @@ public sealed record TwinVehicleDto(
 
 /// <summary>
 /// Predicted arrival of one vehicle at a stop: the scheduled arrival (seconds since the start of
-/// the service day) plus the vehicle's current delay. The controller adds the ETA against "now".
+/// the trip's service day) plus the vehicle's current delay. The controller adds the ETA against "now";
+/// <c>DayOffsetSec</c> is 86 400 for a trip of yesterday that is still under way.
 /// </summary>
 public sealed record StopPrediction(
     string VehicleId,
@@ -46,7 +47,8 @@ public sealed record StopPrediction(
     int StopIndex,
     int ScheduledArrivalSec,
     double DelaySec,
-    double PredictedArrivalSec);
+    double PredictedArrivalSec,
+    int DayOffsetSec = 0);
 
 /// <summary>Time–distance data for a route/direction, for the stage-4D Marey chart.</summary>
 public sealed record RouteTrajectoriesDto(

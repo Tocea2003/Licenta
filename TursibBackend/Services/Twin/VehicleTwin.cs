@@ -17,7 +17,8 @@ public readonly record struct TrajectorySample(long UnixTime, double DistanceAlo
 public sealed record VehicleTwin(
     VehiclePosition Position,
     TripMatch? Match,
-    IReadOnlyList<TrajectorySample> Trajectory)
+    IReadOnlyList<TrajectorySample> Trajectory,
+    DateOnly? ServiceDate = null)
 {
     public string VehicleId => Position.VehicleId;
 

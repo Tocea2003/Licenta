@@ -16,6 +16,9 @@ const { t, currentLanguage } = useLanguage()
 const { now } = useNow(1000)
 const qrDataUrl = ref<string | null>(null)
 const showFull = ref(false)
+// Pagina păstrează cardul cât e biletul pe tot ecranul, chiar dacă expiră între timp
+const emit = defineEmits<{ full: [open: boolean] }>()
+watch(showFull, open => emit('full', open))
 
 const shortCode = computed(() => `${props.ticket.qrToken.slice(0, 8)}…${props.ticket.qrToken.slice(-4)}`)
 

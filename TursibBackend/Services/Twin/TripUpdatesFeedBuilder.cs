@@ -27,10 +27,10 @@ public static class TripUpdatesFeedBuilder
         if (network is null)
             return feed;
 
-        var startDate = network.ServiceDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        string Date(VehicleTwin twin) => (twin.ServiceDate ?? network.ServiceDate).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
 
         foreach (var twin in twins.Where(t => t.Match is not null).OrderBy(t => t.Match!.TripId, StringComparer.Ordinal))
-            feed.Entity.Add(ToEntity(twin, startDate, now));
+            feed.Entity.Add(ToEntity(twin, Date(twin), now));
 
         return feed;
     }

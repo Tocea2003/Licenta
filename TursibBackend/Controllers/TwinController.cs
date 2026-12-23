@@ -63,7 +63,9 @@ namespace TursibBackend.Controllers
         [HttpGet("stops/{stopId:int}/predictions")]
         public ActionResult<IReadOnlyList<object>> GetStopPredictions(int stopId)
         {
-            var nowSec = _clock.At(DateTimeOffset.UtcNow).Sec;
+            var (today, nowSec) = _clock.At(DateTimeOffset.UtcNow);
+            if (_state.Network is { } current) // seconds on the loaded day's time line
+                nowSec += (today.DayNumber - current.ServiceDate.DayNumber) * 86_400;
             var result = _state.StopPredictions(stopId).Select(p => new
             {
                 p.VehicleId,
@@ -76,7 +78,7 @@ namespace TursibBackend.Controllers
                 scheduledArrival = GtfsTime.Format(p.ScheduledArrivalSec),
                 delaySec = Math.Round(p.DelaySec),
                 predictedArrivalSec = Math.Round(p.PredictedArrivalSec),
-                etaSec = Math.Max(0, (int)Math.Round(p.PredictedArrivalSec) - nowSec)
+                etaSec = Math.Max(0, (int)Math.Round(p.PredictedArrivalSec) - p.DayOffsetSec - nowSec)
             }).ToList();
             return Ok(result);
         }
