@@ -1,8 +1,10 @@
 <template>
 
-  <div class="map-container">
+  <div class="map-container" :class="nearbySheetVisible ? `map-container--sheet-${sheetSnap === 'collapsed' ? 'collapsed' : 'half'}` : ''">
     <!-- Buton pentru ascunderea/afișarea sidebar-ului -->
+    <!-- Pe telefon planificatorul se deschide din bara de jos și din căutare -->
     <button
+      v-if="!isPhone"
       type="button"
       @click="showSidebar = !showSidebar; emit('sidebarToggle', showSidebar)"
       class="sidebar-toggle-btn"
@@ -16,8 +18,12 @@
 
     <!-- Enhanced Search pentru stații și adrese -->
     <EnhancedSearch
-      v-if="isMobile || (showSidebar && !(showDirections || showMultimodal || showTransfer))"
+      v-if="isPhone || (showSidebar && !(showDirections || showMultimodal || showTransfer))"
       :stations="allStations"
+      :phone="isPhone"
+      :placeholder="isPhone ? t('homeSearchPlaceholder') : ''"
+      :show-plan-link="isPhone"
+      @plan-requested="emit('openPlanner')"
       :user-location="userLocation"
       :trip-mode="tripMode"
       :directions-active="showDirections || showMultimodal || showTransfer"
@@ -27,9 +33,50 @@
       @walking-directions-requested="handleWalkingDirectionsRequested"
       @multimodal-route-requested="handleMultimodalRouteRequested"
       @route-search-requested="handleRouteSearchRequested"
+    >
+      <template v-if="isPhone" #trailing>
+        <AccountButton
+          :username="currentUser?.username ?? ''"
+          :is-authenticated="isAuthenticated"
+          :is-admin="isAdmin"
+          :is-dark="isDarkMode"
+          @menu="handleMenuAction"
+          @toggle-language="toggleLanguage"
+          @toggle-dark="toggleDarkMode"
+        />
+      </template>
+    </EnhancedSearch>
+
+    <LineFilterChips
+      v-if="nearbySheetVisible"
+      :model-value="lineFilter"
+      @update:model-value="selectLineFilter"
     />
-    
+
+    <NearbySheet
+      v-if="nearbySheetVisible"
+      v-model:snap="sheetSnap"
+      :stations="allStations"
+      :stations-status="stationsStatus"
+      :user-location="userLocation"
+      :map-center="viewCenter"
+      :locating="locating"
+      :location-problem="locationProblem"
+      :filter="lineFilter"
+      :favorite-state="favoriteState"
+      :favorite-route-ids="favoriteRouteIds"
+      :route-colors="routeColors"
+      :route-numbers="routeNumbers"
+      :live="hasLivePositions"
+      @request-location="locate"
+      @location-found="handleLocationFound"
+      @retry-stations="emit('retryStations')"
+      @retry-favorites="retryFavoriteLines"
+      @sign-in="router.push('/login')"
+    />
+
     <MapControls
+      v-if="!isPhone"
       :show-all-buses="showAllBuses"
       :is-dark="isDarkMode"
       :is-authenticated="isAuthenticated"
@@ -207,7 +254,7 @@
         v-if="userLocation"
         :lat-lng="[userLocation.lat, userLocation.lon]"
       >
-        <l-icon :icon-size="[22, 22]" :icon-anchor="[11, 11]" class-name="map-divicon">
+        <l-icon :icon-size="[18, 18]" :icon-anchor="[9, 9]" class-name="map-divicon">
           <div class="user-dot"></div>
         </l-icon>
         <l-popup>
@@ -604,7 +651,7 @@
 
 <script setup lang="ts">
 
-import { ref, computed, onMounted, onActivated, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onActivated, onUnmounted, watch, nextTick, toRef } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 
 import { LMap, LTileLayer, LMarker, LPopup, LPolyline, LIcon } from '@vue-leaflet/vue-leaflet'
@@ -617,6 +664,15 @@ import 'leaflet-polylinedecorator'
 import MapControls, { type MapMenuAction } from './map/MapControls.vue'
 import MapStatusDock from './map/MapStatusDock.vue'
 import StopPopup from './map/StopPopup.vue'
+import AccountButton from './map/AccountButton.vue'
+import LineFilterChips from './map/LineFilterChips.vue'
+import NearbySheet from './map/NearbySheet.vue'
+import { useMediaQuery, PHONE_QUERY } from '@/composables/useMediaQuery'
+import { useHomeLocation } from '@/composables/useHomeLocation'
+import { useFavoriteLines } from '@/composables/useFavoriteLines'
+import { filterBuses, type LineFilter } from '@/utils/busFilter'
+import { OUT_OF_NETWORK_M } from '@/utils/nearby'
+import { SHEET_COLLAPSED_PX, SHEET_HALF_PX, type SheetSnap } from '@/utils/sheetSnap'
 import EnhancedSearch from './EnhancedSearch.vue'
 import WalkingDirections from './WalkingDirections.vue'
 import MultimodalDirections from './MultimodalDirections.vue'
@@ -791,6 +847,8 @@ interface Props {
 
   tripPlan?: PlanResult | null
 
+  stationsStatus?: 'loading' | 'ready' | 'error'
+
 }
 
 
@@ -805,7 +863,9 @@ const props = withDefaults(defineProps<Props>(), {
 
   selectedRouteId: null,
 
-  tripPlan: null
+  tripPlan: null,
+
+  stationsStatus: 'ready'
 
 })
 
@@ -815,6 +875,8 @@ const emit = defineEmits<{
   sidebarToggle: [visible: boolean]
   pinSetOrigin: [location: { lat: number; lon: number; name: string }]
   pinSetDestination: [location: { lat: number; lon: number; name: string }]
+  openPlanner: []
+  retryStations: []
 }>()
 
 // State pentru a verifica dacă componenta este gata
@@ -913,7 +975,6 @@ const closeRouteView = () => {
 }
 
 // State pentru afișarea/ascunderea sidebar-ului
-const isMobile = ref(window.innerWidth < 768)
 const showSidebar = ref(window.innerWidth >= 768)
 const tripMode = ref(false)
 
@@ -1031,14 +1092,62 @@ const liveBusesStore = useLiveBusesStore()
 onMounted(() => liveBusesStore.subscribe())
 onUnmounted(() => liveBusesStore.unsubscribe())
 
-// Autobuzele afișate pe hartă: în raza utilizatorului, cele de pe ruta selectată mereu incluse.
-const liveBuses = computed(() =>
-  selectVisibleBuses(liveBusesStore.buses, {
-    userLocation: userLocation.value,
-    selectedRouteId: props.selectedRouteId ?? null,
-    showAll: showAllBuses.value,
-  })
+// ========================
+// ECRANUL PRINCIPAL PE TELEFON: filtre, panoul „Lângă tine”, locația
+// ========================
+const isPhone = useMediaQuery(PHONE_QUERY)
+const lineFilter = ref<LineFilter>('all')
+const sheetSnap = ref<SheetSnap>('half')
+
+/** Bara de jos și zona de sus (căutare + filtre) care acoperă harta pe telefon. */
+const PHONE_NAV_PX = 76
+const PHONE_TOP_PX = 126
+
+/** Centrul porțiunii de hartă rămase vizibile. */
+const viewCenter = ref({ lat: 45.797, lon: 24.1523 })
+
+// Panourile de călătorie au nevoie de tot ecranul
+const nearbySheetVisible = computed(() =>
+  isPhone.value && !showDirections.value && !showMultimodal.value && !showTransfer.value &&
+  !showAlternatives.value && !showTripHistory.value && !showNearbyStations.value
 )
+
+const favoritesFilterActive = computed(() => isPhone.value && lineFilter.value === 'favorites')
+const {
+  state: favoriteState,
+  filterIds: favoriteRouteIds,
+  retry: retryFavoriteLines
+} = useFavoriteLines(favoritesFilterActive, toRef(() => props.allStations), isAuthenticated)
+
+const selectLineFilter = (filter: LineFilter) => {
+  lineFilter.value = filter
+  // Explicația unui filtru gol stă în panou, deci îl deschidem dacă e strâns
+  if (filter === 'favorites' && sheetSnap.value === 'collapsed') sheetSnap.value = 'half'
+}
+
+const userIsNearNetwork = computed(() => {
+  const user = userLocation.value
+  return !!user && props.allStations.some(
+    station => haversineKm(user.lat, user.lon, station.latitude, station.longitude) * 1000 <= OUT_OF_NETWORK_M
+  )
+})
+
+// Autobuzele afișate pe hartă: în raza utilizatorului, cele de pe ruta selectată mereu incluse.
+// Pe telefon „Toate liniile” chiar le arată pe toate, iar celelalte filtre restrâng.
+const liveBuses = computed(() => {
+  const selectedRouteId = props.selectedRouteId ?? null
+  const visible = selectVisibleBuses(liveBusesStore.buses, {
+    userLocation: isPhone.value ? null : userLocation.value,
+    selectedRouteId,
+    showAll: isPhone.value || showAllBuses.value,
+  })
+  if (!isPhone.value) return visible
+  return filterBuses(visible, lineFilter.value, {
+    favoriteRouteIds: favoriteRouteIds.value,
+    center: userIsNearNetwork.value ? userLocation.value : viewCenter.value,
+    selectedRouteId,
+  })
+})
 
 // ========================
 // AUTOBUZE LIVE — markeri imperativi Leaflet
@@ -1147,7 +1256,8 @@ watch([showMultimodal, showTransfer, showAlternatives], ([multi, transfer, alter
 const popupOptions: L.PopupOptions = {
   minWidth: 220,
   maxWidth: 280,
-  autoPanPaddingTopLeft: [16, 84],
+  // pe telefon sus sunt și chip-urile de filtrare
+  autoPanPaddingTopLeft: [16, window.innerWidth < 768 ? 130 : 84],
   autoPanPaddingBottomRight: [72, 96]
 }
 
@@ -1251,6 +1361,9 @@ const onMapReady = (mapInstance: any) => {
     mapInstance.setView(pendingMapCenter.value, pendingMapZoom.value, { animate: false })
     pendingMapCenter.value = null
   }
+
+  mapInstance.on('moveend', updateViewCenter)
+  updateViewCenter()
 
   mapInstance.on('click', async (e: any) => {
     const { lat, lng } = e.latlng
@@ -1373,6 +1486,9 @@ const statusText = computed((): { title: string; detail: string } => {
     case 'delayed': {
       const routeId = props.selectedRouteId
       let detail = busCountText(liveBusesStore.buses.length)
+      const updated = latest === null
+        ? ''
+        : t('mapUpdated', '', { age: formatAge(now.value - latest, currentLanguage.value) })
       if (routeId != null) {
         const line = routeNumbers.value[routeId] ?? String(routeId)
         const onLine = liveBusesStore.buses.filter(bus => bus.routeId === routeId).length
@@ -1381,7 +1497,7 @@ const statusText = computed((): { title: string; detail: string } => {
           : t('mapNoneOnLine', '', { line })
       }
       return liveStatus.value === 'live'
-        ? { title: t('mapStatusLive'), detail }
+        ? { title: t('mapStatusLive'), detail: [updated, detail].filter(Boolean).join(' · ') }
         : { title: t('mapStatusDelayed'), detail: lastSeen }
     }
     case 'stale': return { title: t('mapStatusStale'), detail: lastSeen }
@@ -1416,7 +1532,7 @@ const shownRoute = computed(() => {
 let cachedMonitoredStation: Station | null = null
 let cachedMonitoredStationId: number | null = null
 
-const checkArrivalNotifications = throttle((buses: typeof liveBuses.value) => {
+const checkArrivalNotifications = throttle((buses: BusLocation[]) => {
   const notificationSettings = getNotificationSettings()
   
   if (!notificationSettings.enabled || !notificationSettings.stationId) {
@@ -1448,7 +1564,8 @@ const checkArrivalNotifications = throttle((buses: typeof liveBuses.value) => {
   }
 }, 3000)
 
-watch(liveBuses, buses => checkArrivalNotifications(buses), { deep: false })
+// Alertele urmăresc toate autobuzele, nu doar cele lăsate de filtrele hărții
+watch(() => liveBusesStore.buses, buses => checkArrivalNotifications(buses))
 onUnmounted(() => checkArrivalNotifications.cancel())
 
 // Funcție pentru a obține culoarea unui autobuz în funcție de routeId
@@ -1610,19 +1727,42 @@ watch(routePath, async () => {
 
 
 
+// ---- Harta vizibilă pe telefon e între filtre și panoul de jos ----
+function updateViewCenter() {
+  const leaflet = map.value?.leafletObject
+  if (!leaflet) return
+  const size = leaflet.getSize()
+  const offset = isPhone.value ? (PHONE_NAV_PX + SHEET_HALF_PX - PHONE_TOP_PX) / 2 : 0
+  const point = leaflet.containerPointToLatLng([size.x / 2, size.y / 2 - offset])
+  viewCenter.value = { lat: point.lat, lon: point.lng }
+}
+
+/** Centrul de cerut hărții ca punctul să apară deasupra panoului, nu sub el. */
+function aboveSheet(lat: number, lon: number, atZoom: number): [number, number] {
+  const leaflet = map.value?.leafletObject
+  if (!leaflet || !nearbySheetVisible.value) return [lat, lon]
+  const covered = sheetSnap.value === 'collapsed' ? SHEET_COLLAPSED_PX : SHEET_HALF_PX
+  const point = leaflet.project([lat, lon], atZoom)
+  point.y += (PHONE_NAV_PX + covered - PHONE_TOP_PX) / 2
+  const target = leaflet.unproject(point, atZoom)
+  return [target.lat, target.lng]
+}
+
 // Metodă pentru a centra harta pe o anumită locație
 
 const centerMap = (lat: number, lon: number, newZoom: number = 15) => {
 
-  center.value = [lat, lon]
+  const target = aboveSheet(lat, lon, newZoom)
+
+  center.value = target
 
   zoom.value = newZoom
 
-  pendingMapCenter.value = [lat, lon]
+  pendingMapCenter.value = target
   pendingMapZoom.value = newZoom
 
   if (map.value?.leafletObject) {
-    map.value.leafletObject.setView([lat, lon], newZoom, { animate: true })
+    map.value.leafletObject.setView(target, newZoom, { animate: true })
     pendingMapCenter.value = null
   }
 
@@ -1671,22 +1811,39 @@ const pinClose = () => {
 // Handler pentru locația găsită de LocationButton
 const handleLocationFound = (lat: number, lon: number) => {
   userLocation.value = { lat, lon }
-  centerMap(lat, lon, 18)
+  // Pe telefon stațiile apropiate sunt deja în panoul de jos, deci rămânem puțin mai depărtați
+  const locationZoom = isPhone.value ? 16 : 18
+  centerMap(lat, lon, locationZoom)
 
   // Reaplică centrul după ce markerul și layout-ul sunt actualizate.
   nextTick(() => {
     window.setTimeout(() => {
-      centerMap(lat, lon, 18)
+      centerMap(lat, lon, locationZoom)
     }, 200)
   })
 
   // Activează automat panelul cu stații apropiate
-  showNearbyStations.value = true
+  if (!isPhone.value) showNearbyStations.value = true
 }
+
+/** O locație aflată fără să fie cerută mută harta doar dacă nu strică ce privește utilizatorul. */
+const applySilentLocation = (lat: number, lon: number) => {
+  userLocation.value = { lat, lon }
+  const inSibiu = haversineKm(lat, lon, 45.797, 24.1523) < 15
+  const busy = pinnedLocation.value || selectedAddress.value || props.selectedRouteId != null || props.tripPlan
+  if (inSibiu && !busy) centerMap(lat, lon, 16)
+}
+
+const { locating, problem: locationProblem, locate, locateIfAllowed } =
+  useHomeLocation(handleLocationFound, applySilentLocation)
+onMounted(() => {
+  if (isPhone.value) void locateIfAllowed()
+})
 
 // Handler pentru stația selectată din EnhancedSearch
 const handleStationSelected = (station: Station) => {
   pinnedLocation.value = null
+  sheetSnap.value = 'collapsed'
   centerMap(station.latitude, station.longitude, 16)
 }
 
@@ -1699,11 +1856,13 @@ const handleStationNotificationRequested = async (station: Station) => {
 // Handler pentru adresa selectată
 const handleAddressSelected = (location: { lat: number; lon: number; name: string }) => {
   selectedAddress.value = location
+  sheetSnap.value = 'collapsed'
   pinnedLocation.value = null
   centerMap(location.lat, location.lon, 15)
 }
 
 const showAddressLocation = (location: { lat: number; lon: number; name: string }) => {
+  sheetSnap.value = 'collapsed'
   pinnedLocation.value = { lat: location.lat, lon: location.lon, name: location.name }
   centerMap(location.lat, location.lon, 17)
 }
@@ -2930,10 +3089,13 @@ const openStopArrivals = computed(() => openStopId.value === null ? [] : getStat
   color: var(--accent-primary);
 }
 
-/* Pe telefon atribuirea stă deasupra barei de navigare */
+/* Pe telefon atribuirea stă deasupra barei de navigare și a panoului de jos */
+.map-container--sheet-collapsed { --sheet-cover: 96px; }
+.map-container--sheet-half { --sheet-cover: min(340px, calc(100dvh - 160px)); }
+
 @media (max-width: 767px) {
   :deep(.leaflet-bottom) {
-    bottom: calc(var(--nav-height) + var(--safe-bottom));
+    bottom: calc(max(var(--nav-height), calc(59px + var(--safe-bottom))) + var(--sheet-cover, 0px));
   }
 }
 
@@ -2963,13 +3125,6 @@ const openStopArrivals = computed(() => openStopId.value === null ? [] : getStat
 .sidebar-toggle-btn:focus-visible {
   outline: none;
   box-shadow: var(--ring-focus), var(--shadow-md);
-}
-
-@media (max-width: 767px) {
-  .sidebar-toggle-btn {
-    top: 76px;
-    left: 10px;
-  }
 }
 
 /* Toast Notifications */

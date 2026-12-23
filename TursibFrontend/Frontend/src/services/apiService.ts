@@ -114,6 +114,12 @@ export default {
     return response.data
   },
 
+  // GET /api/twin/stops/{id}/predictions - Sosiri prezise de digital twin (gol când twin-ul e oprit)
+  async getStopPredictions(stationId: number): Promise<{ routeId: number; etaSec: number }[]> {
+    const response = await apiClient.get<{ routeId: number; etaSec: number }[]>(`/twin/stops/${stationId}/predictions`)
+    return response.data
+  },
+
   // ========== BUSES ==========
   
   // GET /api/buses - Returnează toate autobuzele

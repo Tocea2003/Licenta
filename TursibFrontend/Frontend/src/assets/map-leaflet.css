@@ -16,13 +16,16 @@
 
 /* Locația utilizatorului: punct albastru cu halo */
 .user-dot {
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   box-sizing: border-box;
   border-radius: 50%;
   background: #1e3fae;
-  border: 4px solid #fff;
-  box-shadow: 0 0 0 7px rgba(30, 63, 174, 0.2), 0 2px 6px rgba(22, 24, 29, 0.3);
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 8px rgba(30, 63, 174, 0.18);
+}
+@media (min-width: 768px) {
+  .user-dot { box-shadow: 0 0 0 6px rgba(30, 63, 174, 0.18); }
 }
 
 /* Stațiile traseului ales */
@@ -86,7 +89,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px 7px 3px 4px;
+  padding: 3px 6px 3px 4px;
   border-radius: 8px;
   background: var(--line, #5f6672);
   color: #fff;
@@ -95,7 +98,7 @@
   font-size: 13px;
   line-height: 1;
   white-space: nowrap;
-  box-shadow: 0 0 0 2px #fff, 0 3px 8px rgba(22, 24, 29, 0.28);
+  box-shadow: 0 0 0 2px #fff, 0 3px 8px rgba(22, 24, 29, 0.25);
   cursor: pointer;
 }
 /* Zonă de atingere mai mare decât eticheta */
@@ -113,12 +116,18 @@
 
 .bus-marker--highlighted { z-index: 1000 !important; }
 .bus-marker--highlighted .bus-pin {
-  padding: 4px 8px 4px 5px;
-  font-size: 15px;
-  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--line, #5f6672), 0 4px 12px rgba(22, 24, 29, 0.3);
+  font-size: 14px;
+  box-shadow: 0 0 0 3px #fff, 0 4px 12px rgba(22, 24, 29, 0.3);
 }
 .bus-marker--highlighted .bus-pin__arrow { width: 14px; height: 14px; }
-.bus-marker--dimmed .bus-pin { opacity: 0.45; }
+/* Celelalte linii, când una e aleasă: doar eticheta, mai mică și estompată */
+.bus-marker--dimmed .bus-pin {
+  padding: 2px 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+.bus-marker--dimmed .bus-pin__arrow { display: none; }
 .bus-marker--delayed .bus-pin { opacity: 0.55; filter: grayscale(0.8); }
 
 /* Popup-uri: urmează tema (implicit Leaflet le lasă albe și în dark mode) */

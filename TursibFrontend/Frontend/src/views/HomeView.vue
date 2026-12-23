@@ -19,14 +19,26 @@ const sidebarRef = ref<any>(null)
 const vueRoute = useRoute()
 const router = useRouter()
 
+const openPlanner = () => {
+  sidebarVisible.value = true
+  nextTick(() => {
+    sidebarRef.value?.openPlanTab()
+  })
+}
+
+// „Plecări” e tabul de orar al panoului. Sidebar nu îl expune, deci apăsăm butonul tabului.
+const openDepartures = () => {
+  sidebarVisible.value = true
+  nextTick(() => {
+    document.getElementById('panel-tab-schedule')?.click()
+  })
+}
+
 watch(() => vueRoute.query.tab, (tab) => {
-  if (tab === 'plan') {
-    sidebarVisible.value = true
-    nextTick(() => {
-      sidebarRef.value?.openPlanTab()
-      router.replace({ query: {} })
-    })
-  }
+  if (tab !== 'plan' && tab !== 'departures') return
+  if (tab === 'plan') openPlanner()
+  else openDepartures()
+  nextTick(() => router.replace({ query: {} }))
 }, { immediate: true })
 
 watch(() => vueRoute.query, (query) => {
@@ -169,6 +181,9 @@ onMounted(() => {
         ref="mapRef"
         :stations="selectedStations"
         :all-stations="allStations"
+        :stations-status="stationsStatus"
+        @open-planner="openPlanner"
+        @retry-stations="loadAllStations"
         :route-color="selectedRouteId ? routeColors[selectedRouteId] : '#2563eb'"
         :selected-route-id="selectedRouteId"
         :trip-plan="activeTripPlan"

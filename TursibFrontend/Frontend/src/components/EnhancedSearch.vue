@@ -55,28 +55,41 @@
     </div>
 
     <!-- Destination Search -->
-    <label class="search-box">
-      <Search :size="18" class="search-icon" aria-hidden="true" />
-      <span class="search-text">
-        <span v-if="tripMode" class="search-label">{{ t('destinationColon') }}</span>
-        <span v-else class="sr-only">{{ t('searchStationEllipsis') }}</span>
-        <input
-          v-model="searchQuery"
-          type="search"
-          :placeholder="tripMode ? t('destinationPlaceholderShort') : t('searchStationEllipsis')"
-          class="search-input"
-          @input="handleSearch"
-          @focus="!directionsActive && (showResults = true)"
-        />
-      </span>
+    <div class="search-box search-box--main">
+      <label class="search-field">
+        <Search :size="phone ? 20 : 18" class="search-icon" aria-hidden="true" />
+        <span class="search-text">
+          <span v-if="tripMode" class="search-label">{{ t('destinationColon') }}</span>
+          <span v-else class="sr-only">{{ placeholder || t('searchStationEllipsis') }}</span>
+          <input
+            v-model="searchQuery"
+            type="search"
+            :placeholder="tripMode ? t('destinationPlaceholderShort') : placeholder || t('searchStationEllipsis')"
+            class="search-input"
+            @input="handleSearch"
+            @focus="!directionsActive && (showResults = true)"
+          />
+        </span>
+      </label>
       <button v-if="searchQuery" type="button" @click="clearSearch" class="clear-btn" :aria-label="t('close')"><X :size="16" aria-hidden="true" /></button>
-    </label>
+      <span class="search-trailing" @click="showResults = false">
+        <slot name="trailing" />
+      </span>
+    </div>
 
     <!-- Favorites + recent searches (focused, no query) -->
     <div
-      v-if="showResults && !directionsActive && !searchQuery && !originQuery && (favorites.length > 0 || latestSearches.length > 0)"
+      v-if="showResults && !directionsActive && !searchQuery && !originQuery && (showPlanLink || favorites.length > 0 || latestSearches.length > 0)"
       class="search-panel"
     >
+      <div v-if="showPlanLink" class="results-section">
+        <button type="button" class="result-row result-row--plan" @click="requestPlan">
+          <RouteIcon :size="18" class="row-icon" aria-hidden="true" />
+          <span class="row-text"><span class="row-name">{{ t('homePlanRoute') }}</span></span>
+          <ChevronRight :size="18" class="row-icon" aria-hidden="true" />
+        </button>
+      </div>
+
       <div v-if="favorites.length > 0" class="results-section">
         <div class="section-title">{{ t('favorites') }}</div>
         <div class="favorites-row">
@@ -179,7 +192,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import type { Station } from '@/services/apiService'
-import { Bell, Briefcase, Bus, History, Home, MapPin, Search, Star, X } from 'lucide-vue-next'
+import { Bell, Briefcase, Bus, ChevronRight, History, Home, MapPin, Route as RouteIcon, Search, Star, X } from 'lucide-vue-next'
 import { useFavorites, type FavoriteLocation } from '@/composables/useFavorites'
 import { useRecentSearches } from '@/composables/useRecentSearches'
 import { useStatistics } from '@/composables/useStatistics'
@@ -194,13 +207,20 @@ interface Props {
   userLocation?: { lat: number; lon: number } | null
   tripMode?: boolean
   directionsActive?: boolean
+  placeholder?: string
+  /** pe telefon bara duce și spre planificator */
+  showPlanLink?: boolean
+  phone?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   stations: () => [],
   userLocation: null,
   tripMode: false,
-  directionsActive: false
+  directionsActive: false,
+  placeholder: '',
+  showPlanLink: false,
+  phone: false
 })
 
 const emit = defineEmits<{
@@ -209,6 +229,7 @@ const emit = defineEmits<{
   addressSelected: [location: { lat: number; lon: number; name: string }]
   walkingDirectionsRequested: [start: { lat: number; lon: number; name: string }, end: Station]
   multimodalRouteRequested: [userLocation: { lat: number; lon: number }, destination: { lat: number; lon: number; name: string }]
+  planRequested: []
   routeSearchRequested: [origin: { lat: number; lon: number; name: string }, destination: { lat: number; lon: number; name: string }]
 }>()
 
@@ -490,6 +511,11 @@ const selectStation = (station: Station) => {
   searchQuery.value = station.name
 }
 
+const requestPlan = () => {
+  showResults.value = false
+  emit('planRequested')
+}
+
 const requestStationNotification = (station: Station) => {
   emit('stationNotificationRequested', station)
 }
@@ -626,13 +652,24 @@ onUnmounted(() => {
 
 @media (max-width: 767px) {
   .enhanced-search-container {
-    left: 10px;
-    right: 70px;
+    left: 16px;
+    right: 16px;
     transform: none;
-    top: 16px;
+    top: max(16px, env(safe-area-inset-top, 0px));
     width: auto;
     max-width: none;
     z-index: 1140; /* sub fundalul și panoul planificatorului */
+  }
+
+  .search-box.search-box--main {
+    height: 52px;
+    padding: 0 8px 0 16px;
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(22, 24, 29, 0.14);
+  }
+
+  .search-box.search-box--main:focus-within {
+    box-shadow: var(--ring-focus), 0 4px 16px rgba(22, 24, 29, 0.14);
   }
 
   .search-panel {
@@ -654,6 +691,20 @@ onUnmounted(() => {
 
 .search-box:focus-within {
   box-shadow: var(--ring-focus), var(--shadow-lg);
+}
+
+.search-field {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: text;
+}
+
+.search-trailing {
+  display: contents;
 }
 
 .search-icon {

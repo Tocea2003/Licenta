@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import BottomNav from '@/components/BottomNav.vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 
@@ -33,10 +33,7 @@ describe('BottomNav', () => {
     const navItems = wrapper.findAll('.nav-item')
     expect(navItems).toHaveLength(5)
 
-    // Check labels (i18n renders without diacritics in test env)
-    expect(wrapper.text()).toContain('Planificare')
-    expect(wrapper.text()).toContain('Favorite')
-    expect(wrapper.text()).toContain('Bilete')
+    expect(navItems.map(item => item.text())).toEqual(['Hartă', 'Planifică', 'Plecări', 'Bilete', 'Favorite'])
 
     wrapper.unmount()
   })
@@ -60,20 +57,20 @@ describe('BottomNav', () => {
     wrapper.unmount()
   })
 
-  it('should navigate when clicked', async () => {
+  it.each([
+    ['Planifică', 'plan'],
+    ['Plecări', 'departures']
+  ])('should open the map panel for %s', async (label, tab) => {
     const router = createMockRouter()
-    await router.push('/')
+    await router.push('/favorites')
     await router.isReady()
 
-    const wrapper = mount(BottomNav, {
-      global: {
-        plugins: [router]
-      }
-    })
+    const wrapper = mount(BottomNav, { global: { plugins: [router] } })
+    await wrapper.findAll('button').find(button => button.text() === label)!.trigger('click')
+    await flushPromises()
 
-    // Just verify the component renders and has navigation functionality
-    const navItems = wrapper.findAll('[class*="nav"]')
-    expect(navItems.length).toBeGreaterThan(0)
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(router.currentRoute.value.query.tab).toBe(tab)
 
     wrapper.unmount()
   })

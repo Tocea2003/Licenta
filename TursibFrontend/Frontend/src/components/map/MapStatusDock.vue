@@ -81,6 +81,7 @@ const tone = computed(() => {
           <span class="status-chip__title" aria-live="polite">{{ title }}</span>
           <span v-if="detail" class="status-chip__detail">{{ detail }}</span>
         </span>
+        <span v-if="route" class="status-chip__line">{{ t('homeSelectedLine') }} <strong>{{ route.label }}</strong></span>
         <CircleHelp :size="18" class="status-chip__help" aria-hidden="true" />
       </button>
     </template>
@@ -121,11 +122,15 @@ const tone = computed(() => {
 .status-chip {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   max-width: 100%;
-  min-height: 48px;
-  padding: 6px 12px 6px 14px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(22, 24, 29, 0.12);
   font: inherit;
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
@@ -142,48 +147,51 @@ const tone = computed(() => {
 }
 
 .status-chip--error {
-  border-color: var(--color-danger);
+  box-shadow: inset 0 0 0 1px var(--color-danger), 0 2px 8px rgba(22, 24, 29, 0.12);
   color: var(--color-danger);
 }
 
 .status-chip__text {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
   min-width: 0;
 }
 
 .status-chip__title {
-  font-size: 14px;
   font-weight: var(--fw-bold);
-  line-height: 1.3;
 }
 
 .status-chip__detail {
   color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.35;
+}
+
+.status-chip__line {
+  padding-left: 12px;
+  border-left: 1px solid var(--border-primary);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.status-chip__line strong {
+  color: var(--text-primary);
 }
 
 .status-chip__help {
+  flex-shrink: 0;
   color: var(--text-tertiary);
 }
 
 .status-dot {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   flex-shrink: 0;
   border-radius: 50%;
   background: var(--text-tertiary);
 }
 
 .status-chip--live .status-dot {
-  background: var(--live);
-  animation: pulse 2s ease-out infinite;
-}
-
-@keyframes pulse {
-  0% { box-shadow: 0 0 0 0 rgba(232, 161, 0, 0.55); }
-  70%, 100% { box-shadow: 0 0 0 8px rgba(232, 161, 0, 0); }
+  background: var(--color-success);
 }
 
 .spin {
@@ -332,20 +340,26 @@ const tone = computed(() => {
   border-top: 4px dotted var(--text-primary);
 }
 
+/* Pe telefon starea live stă în panoul de jos; aici rămân doar avertismentele și linia aleasă,
+   sub căutare și filtre */
 @media (max-width: 767px) {
   .map-dock {
-    left: 10px;
-    right: 10px;
-    /* deasupra atribuirii hărții și a barei de navigare */
-    bottom: calc(var(--nav-height) + var(--safe-bottom) + 24px);
+    left: 16px;
+    right: 16px;
+    top: calc(max(16px, env(safe-area-inset-top, 0px)) + 112px);
+    bottom: auto;
     align-items: center;
     max-width: none;
+  }
+
+  .status-chip,
+  .legend {
+    display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spin,
-  .status-chip--live .status-dot {
+  .spin {
     animation: none;
   }
 }
