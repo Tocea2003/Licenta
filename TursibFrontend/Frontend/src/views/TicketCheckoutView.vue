@@ -17,24 +17,8 @@
     <!-- 1. Tipul biletului -->
     <section v-if="step === 1" class="checkout-section">
       <h2 class="pg-section-label">{{ t('chooseTicketType') }}</h2>
-      <div class="options" role="radiogroup" :aria-label="t('chooseTicketType')">
-        <button
-          v-for="opt in TICKET_CATALOG"
-          :key="opt.id"
-          type="button"
-          role="radio"
-          :aria-checked="selectedType === opt.id"
-          class="option"
-          :class="{ selected: selectedType === opt.id }"
-          @click="selectedType = opt.id"
-        >
-          <span class="option-main">
-            <span class="option-name">{{ t(opt.nameKey) }}</span>
-            <span class="option-desc">{{ t(opt.descKey) }}</span>
-          </span>
-          <span class="option-price">{{ formatPrice(opt.price) }}</span>
-        </button>
-      </div>
+      <TicketTypePicker v-model="selectedType" :label="t('chooseTicketType')" />
+      <p class="pg-field-hint step-hint">{{ t(selectedOption.descKey) }}</p>
       <button type="button" class="btn btn-primary btn-lg" @click="goToStep2">
         {{ t('continueToPayment', '', { price: formatPrice(selectedOption.price) }) }}
       </button>
@@ -42,10 +26,16 @@
 
     <!-- 2. Datele cardului -->
     <section v-if="step === 2" class="checkout-section">
-      <div class="order-summary">
-        <span class="order-name">{{ t(selectedOption.nameKey) }}</span>
-        <span class="order-price">{{ formatPrice(selectedOption.price) }}</span>
-        <button type="button" class="link-btn" :disabled="submitting" @click="goToStep1">{{ t('back') }}</button>
+      <!-- Talonul comenzii -->
+      <div class="stub">
+        <div class="stub-main">
+          <span class="stub-name">{{ t(selectedOption.nameKey) }}</span>
+          <span class="stub-desc">{{ t(selectedOption.descKey) }}</span>
+        </div>
+        <div class="stub-foot">
+          <span class="stub-price">{{ formatPrice(selectedOption.price) }}</span>
+          <button type="button" class="link-btn" :disabled="submitting" :aria-label="t('stnChangeTicket')" @click="goToStep1">{{ t('stnChange') }}</button>
+        </div>
       </div>
 
       <h2 class="pg-section-label">{{ t('cardDetails') }}</h2>
@@ -77,6 +67,8 @@
       <h2 class="success-title">{{ t('paymentApproved') }}</h2>
       <p class="success-sub">{{ t('ticketIssued') }}</p>
 
+      <ActiveTicketCard v-if="purchased.status === 'active'" :ticket="purchased" />
+
       <dl class="summary">
         <div><dt>{{ t('ticket') }}</dt><dd>{{ t(selectedOption.nameKey) }}</dd></div>
         <div><dt>{{ t('pricePaid') }}</dt><dd>{{ formatPrice(purchased.priceRon) }}</dd></div>
@@ -104,6 +96,8 @@ import ticketsService, { type Ticket, type TicketType } from '@/services/tickets
 import { useLanguage } from '@/composables/useLanguage'
 import { AlertTriangle, Check, Lock } from 'lucide-vue-next'
 import PageHeader from '@/components/page/PageHeader.vue'
+import ActiveTicketCard from '@/components/tickets/ActiveTicketCard.vue'
+import TicketTypePicker from '@/components/tickets/TicketTypePicker.vue'
 import { apiErrorKind, apiErrorMessageKey } from '@/utils/apiErrors'
 import { localeFor } from '@/utils/locale'
 import { TICKET_CATALOG, ticketOption, formatPrice } from '@/constants/ticketCatalog'
@@ -255,97 +249,67 @@ function onCardUpdate(payload: { data: CardData; valid: boolean }) {
   gap: 14px;
 }
 
-.options {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.step-hint {
+  margin: -6px 0 0;
 }
 
-.option {
+.stub {
+  border-radius: var(--radius-xl);
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  font-variant-numeric: tabular-nums;
+}
+
+.stub-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 20px;
+  border-bottom: 2px dashed var(--border-secondary);
+}
+
+.stub-name {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: var(--fw-heavy);
+}
+
+.stub-desc {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.stub-foot {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  width: 100%;
-  min-height: 64px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-lg);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  padding: 10px 12px 10px 20px;
 }
 
-.option:hover {
-  border-color: var(--border-secondary);
-}
-
-.option.selected {
-  border: 2px solid var(--text-primary);
-  padding: 11px 13px;
-}
-
-.option:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
-.option-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.option-name {
-  font-size: 15px;
-  font-weight: var(--fw-bold);
-}
-
-.option-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.option-price {
+.stub-price {
   font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: var(--fw-heavy);
-  white-space: nowrap;
-}
-
-.order-summary {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: var(--radius-lg);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-primary);
-}
-
-.order-name {
-  font-weight: var(--fw-bold);
-}
-
-.order-price {
-  font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 30px;
   font-weight: var(--fw-heavy);
 }
 
 .link-btn {
-  margin-left: auto;
-  min-height: 36px;
+  min-height: 44px;
+  padding: 0 8px;
   border: none;
+  border-radius: var(--radius-md);
   background: none;
-  color: var(--accent-primary);
+  color: inherit;
+  text-decoration: underline;
   font: inherit;
   font-size: 14px;
   font-weight: var(--fw-bold);
   cursor: pointer;
+}
+
+.link-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
 }
 
 .pay-hint {

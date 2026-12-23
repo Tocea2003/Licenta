@@ -1,0 +1,195 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import QRCode from 'qrcode'
+import type { Ticket } from '@/services/ticketsService'
+import { ticketOption } from '@/constants/ticketCatalog'
+import { useLanguage } from '@/composables/useLanguage'
+import { localeFor } from '@/utils/locale'
+
+const props = defineProps<{ ticket: Ticket }>()
+
+const { t, currentLanguage } = useLanguage()
+
+const now = ref(Date.now())
+const qrDataUrl = ref<string | null>(null)
+let clock: number | null = null
+
+const shortCode = computed(() => `${props.ticket.qrToken.slice(0, 8)}…${props.ticket.qrToken.slice(-4)}`)
+
+const remainingMs = computed(() => Math.max(0, new Date(props.ticket.validUntil).getTime() - now.value))
+
+const remainingPercent = computed(() => {
+  const total = new Date(props.ticket.validUntil).getTime() - new Date(props.ticket.validFrom).getTime()
+  return total > 0 ? Math.min(100, Math.round((remainingMs.value / total) * 100)) : 0
+})
+
+// mm:ss sub o oră, altfel „Xh MMmin” sau „Xz Yh” pentru abonamente
+const countdown = computed(() => {
+  const totalSeconds = Math.floor(remainingMs.value / 1000)
+  const days = Math.floor(totalSeconds / 86400)
+  const hours = Math.floor((totalSeconds % 86400) / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  if (days > 0) return `${days}${t('pageDaysShort')} ${hours}h`
+  if (hours > 0) return `${hours}h ${pad(minutes)}min`
+  return `${pad(minutes)}:${pad(seconds)}`
+})
+
+// Doar ora dacă expiră azi, altfel și data
+const until = computed(() => {
+  const end = new Date(props.ticket.validUntil)
+  const locale = localeFor(currentLanguage.value)
+  const time = end.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+  if (end.toDateString() === new Date(now.value).toDateString()) return time
+  return `${end.toLocaleDateString(locale, { day: 'numeric', month: 'short' })}, ${time}`
+})
+
+watch(() => props.ticket.qrToken, async token => {
+  try {
+    qrDataUrl.value = await QRCode.toDataURL(token, { margin: 1, width: 256, color: { dark: '#16181d', light: '#ffffff' } })
+  } catch (error) {
+    // Rămâne codul text de sub QR
+    console.error('QR generation failed:', error)
+    qrDataUrl.value = null
+  }
+}, { immediate: true })
+
+onMounted(() => {
+  clock = window.setInterval(() => { now.value = Date.now() }, 1000)
+})
+
+onUnmounted(() => {
+  if (clock) clearInterval(clock)
+})
+</script>
+
+<template>
+  <article class="active-ticket" :aria-label="t('stnActiveTicket')">
+    <div class="active-top">
+      <span class="active-badge">{{ t('activeTicket') }}</span>
+      <span class="active-type">{{ t(ticketOption(ticket.ticketType).nameKey) }}</span>
+    </div>
+
+    <div class="active-main">
+      <img v-if="qrDataUrl" :src="qrDataUrl" :alt="t('ticketQrLabel')" class="active-qr" width="128" height="128" />
+      <div v-else class="active-qr" aria-hidden="true"></div>
+
+      <div class="active-time">
+        <span class="active-label">{{ t('validFor') }}</span>
+        <span class="active-countdown" role="timer" aria-live="off">{{ countdown }}</span>
+        <span class="active-label">{{ t('validUntilTime', '', { time: until }) }}</span>
+      </div>
+    </div>
+
+    <div class="active-progress" aria-hidden="true">
+      <div class="active-progress-fill" :style="{ width: `${remainingPercent}%` }"></div>
+    </div>
+
+    <code class="active-code">{{ shortCode }}</code>
+  </article>
+</template>
+
+<style scoped>
+.active-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border-radius: var(--radius-xl);
+  background: #1e3fae;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.active-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.active-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: #fff;
+  color: #1e3fae;
+  font-size: 12px;
+  font-weight: var(--fw-heavy);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.active-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #1f7a4d;
+}
+
+.active-type {
+  font-size: 14px;
+  color: #d6ddf5;
+}
+
+.active-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.active-qr {
+  width: 128px;
+  height: 128px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: #fff;
+  padding: 6px;
+}
+
+.active-time {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.active-label {
+  font-size: 13px;
+  color: #d6ddf5;
+}
+
+.active-countdown {
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: var(--fw-heavy);
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.active-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+
+.active-progress-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: #fff;
+  transition: width 1s linear;
+}
+
+.active-code {
+  align-self: flex-start;
+  font-size: 12px;
+  color: #d6ddf5;
+}
+</style>

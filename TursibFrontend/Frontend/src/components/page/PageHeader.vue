@@ -76,7 +76,7 @@ const { t } = useLanguage()
 .pg-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 26px;
+  font-size: 28px;
   font-weight: var(--fw-heavy);
   letter-spacing: -0.02em;
   line-height: 1.15;
