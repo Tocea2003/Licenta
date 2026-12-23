@@ -39,7 +39,7 @@
       <section v-if="pastTickets.length > 0" class="pg-section" :aria-label="t('historySection')">
         <h2 class="pg-section-label">{{ t('historySection') }}</h2>
         <ul class="history">
-          <li v-for="ticket in pastTickets" :key="ticket.id">
+          <li v-for="(ticket, index) in pastTickets" :key="ticket.id" class="ux-rise" :style="{ '--ux-i': index }">
             <details class="history-item">
               <summary>
                 <span class="history-name">{{ t(ticketOption(ticket.ticketType).nameKey) }} · {{ formatDate(ticket.purchasedAt) }}</span>
@@ -71,6 +71,7 @@ import PageState from '@/components/page/PageState.vue'
 import ActiveTicketCard from '@/components/tickets/ActiveTicketCard.vue'
 import TicketTypePicker from '@/components/tickets/TicketTypePicker.vue'
 import { apiErrorMessageKey } from '@/utils/apiErrors'
+import '@/assets/motion.css'
 import { localeFor } from '@/utils/locale'
 import ticketsService, { type Ticket, type TicketType } from '@/services/ticketsService'
 import { useLanguage } from '@/composables/useLanguage'

@@ -48,6 +48,8 @@
               <input
                 id="password"
                 ref="passwordInput"
+                @keydown="watchCapsLock"
+                @keyup="watchCapsLock"
                 :aria-invalid="passwordError ? 'true' : undefined"
                 @blur="touched.password = credentials.password !== ''"
                 v-model="credentials.password"
@@ -84,6 +86,7 @@
               </div>
               <small class="auth-hint">{{ passwordStrength?.label ?? '' }}</small>
             </div>
+            <small v-if="capsLock" class="auth-hint auth-caps" role="status">{{ t('uxCapsLock') }}</small>
             <small id="password-hint" class="auth-hint" :class="{ 'is-error': passwordError }">{{ passwordError || t('min6Chars') }}</small>
           </div>
 
@@ -165,6 +168,7 @@ import { authService } from '@/services/adminService'
 import AuthAside from '@/components/page/AuthAside.vue'
 import { useLanguage } from '@/composables/useLanguage'
 import { useSlowHint } from '@/composables/useSlowHint'
+import { useCapsLock } from '@/composables/useCapsLock'
 import { apiErrorKind, apiErrorMessageKey } from '@/utils/apiErrors'
 
 const router = useRouter()
@@ -188,6 +192,7 @@ const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
 const confirmInput = ref<HTMLInputElement | null>(null)
 const slow = useSlowHint(() => isLoading.value)
+const { capsLock, watchCapsLock } = useCapsLock()
 
 const usernameError = computed(() => {
   const name = credentials.value.username

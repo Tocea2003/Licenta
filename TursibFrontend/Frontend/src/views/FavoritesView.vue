@@ -33,7 +33,8 @@
 
     <template v-else>
       <ul v-if="orderedFavorites.length > 0" class="favorites-list">
-        <li v-for="favorite in orderedFavorites" :key="favorite.id" class="favorite-item pg-card">
+        <li v-for="(favorite, index) in orderedFavorites" :key="favorite.id" class="favorite-item pg-card ux-rise" :style="{ '--ux-i': index }">
+          <div class="favorite-row">
           <button type="button" class="favorite-main" @click="navigateToFavorite(favorite)">
             <span class="favorite-icon" :class="`is-${favorite.type}`">
               <component :is="favoriteIconComponent(favorite.icon, favorite.type)" :size="20" aria-hidden="true" />
@@ -42,8 +43,11 @@
               <span class="favorite-name">{{ favorite.name }}</span>
               <span class="favorite-address">{{ favorite.address }}</span>
             </span>
-            <MapIcon :size="18" class="favorite-go" aria-hidden="true" />
           </button>
+          <button type="button" class="favorite-go" :aria-label="`${t('uxGoHere')}: ${favorite.name}`" @click="planTripTo(favorite)">
+            <Navigation :size="18" aria-hidden="true" />{{ t('uxGoHere') }}
+          </button>
+          </div>
           <div class="favorite-actions">
             <button
               type="button"
@@ -158,7 +162,9 @@ import { useFavorites, type FavoriteLocation } from '@/composables/useFavorites'
 import { useLanguage } from '@/composables/useLanguage'
 import apiService from '@/services/apiService'
 import { enableNotifications } from '@/composables/useNotifications'
-import { Bell, Briefcase, Home, LogIn, Map as MapIcon, MapPin, Pencil, Plus, Trash2, WifiOff } from 'lucide-vue-next'
+import { Bell, Briefcase, Home, LogIn, MapPin, Navigation, Pencil, Plus, Trash2, WifiOff } from 'lucide-vue-next'
+import { requestTripTo } from '@/composables/tripRequest'
+import '@/assets/motion.css'
 import PageHeader from '@/components/page/PageHeader.vue'
 import PageSkeleton from '@/components/page/PageSkeleton.vue'
 import PageState from '@/components/page/PageState.vue'
@@ -178,6 +184,11 @@ const navigateToFavorite = (favorite: FavoriteLocation) => {
       label: favorite.name
     }
   })
+}
+
+const planTripTo = (favorite: FavoriteLocation) => {
+  requestTripTo({ name: favorite.name, lat: favorite.lat, lon: favorite.lon })
+  router.push({ path: '/', query: { tab: 'plan' } })
 }
 
 const {
@@ -485,8 +496,16 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
   gap: 10px;
 }
 
+.favorite-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 10px;
+}
+
 .favorite-main {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -550,7 +569,29 @@ const enableNotificationsForFavorite = async (favorite: FavoriteLocation) => {
 
 .favorite-go {
   flex-shrink: 0;
-  color: var(--text-tertiary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+}
+
+.favorite-go:hover {
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+}
+
+.favorite-go:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
 }
 
 /* Acțiunile stau sub linia punctată, ca pe un talon */

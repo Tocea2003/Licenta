@@ -48,6 +48,10 @@ const { t } = useLanguage()
   border-color: var(--border-secondary);
 }
 
+.buy-option:active {
+  scale: 0.97;
+}
+
 .buy-option.selected {
   border: 2px solid var(--text-primary);
   padding: 13px;

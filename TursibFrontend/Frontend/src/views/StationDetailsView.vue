@@ -35,6 +35,15 @@
         <span v-if="subtitle" class="board-sub">{{ subtitle }}</span>
       </div>
 
+      <div v-if="station" class="board-goto">
+        <button type="button" class="goto-btn goto-btn--primary" @click="planTripHere">
+          <Navigation :size="18" aria-hidden="true" />{{ t('uxGoHere') }}
+        </button>
+        <button type="button" class="goto-btn" @click="showOnMap">
+          <MapPinned :size="18" aria-hidden="true" />{{ t('planShowOnMap') }}
+        </button>
+      </div>
+
       <div v-if="stationLines.length > 1" class="line-filter" role="group" :aria-label="t('stnFilterLines')">
         <button type="button" :class="{ active: selectedLine === null }" :aria-pressed="selectedLine === null" @click="selectedLine = null">{{ t('allLines') }}</button>
         <button
@@ -75,6 +84,15 @@
     </div>
 
     <section v-else class="departures-section" :aria-label="t('departuresTitle')">
+      <RefreshBar
+        v-if="updatedAt"
+        class="departures-refresh"
+        :updated-at="updatedAt"
+        :refreshing="refreshing"
+        :failed="refreshFailed"
+        @refresh="refresh"
+      />
+
       <div class="departures-head" aria-hidden="true">
         <span>{{ t('lineDirection') }}</span>
         <span>{{ t('departsColumn') }}</span>
@@ -82,7 +100,7 @@
 
       <!-- Autobuzele live care au această stație ca următoare oprire -->
       <ul v-if="visibleArrivals.length" class="departures departures--live" :aria-label="t('stnLiveArrivals')">
-        <li v-for="arrival in visibleArrivals" :key="arrival.id" class="departure pg-card">
+        <li v-for="(arrival, index) in visibleArrivals" :key="arrival.id" class="departure pg-card ux-rise" :style="{ '--ux-i': index }">
           <span class="line-pill line-pill--lg" :style="{ background: arrival.color }">{{ arrival.routeNumber }}</span>
           <span class="departure-info">
             <span class="departure-dest">{{ arrival.direction }}</span>
@@ -96,7 +114,13 @@
       </ul>
 
       <ul v-if="visibleDepartures.length" class="departures">
-        <li v-for="departure in visibleDepartures" :key="departure.key" class="departure pg-card">
+        <li
+          v-for="(departure, index) in visibleDepartures"
+          :key="departure.key"
+          class="departure pg-card ux-rise"
+          :class="{ 'departure--next': index === 0 }"
+          :style="{ '--ux-i': index }"
+        >
           <span class="line-pill line-pill--lg" :style="{ background: departure.color }">{{ departure.routeNumber }}</span>
           <span class="departure-info">
             <span class="departure-dest">{{ departure.direction }}</span>
@@ -104,6 +128,7 @@
           </span>
           <span class="departure-when">
             <span class="departure-clock">{{ formatClock(departure.arrivalTime) }}</span>
+            <span v-if="leaveLabel(departure.arrivalTime)" class="departure-soon">{{ leaveLabel(departure.arrivalTime) }}</span>
           </span>
         </li>
       </ul>
@@ -117,6 +142,8 @@
         </button>
         <StationTimetable v-if="showTimetable" :groups="visibleTimetable" />
       </template>
+
+      <RecentStops class="departures-recent" :stops="otherStops" @pick="openStop" @clear="clearRecentStops" />
     </section>
   </div>
 </template>
@@ -127,7 +154,14 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import apiService, { type Station, type Route, type StationScheduleEntry } from '@/services/apiService'
 import { useFavorites } from '@/composables/useFavorites'
 import { enableNotifications as enableNotificationsComposable, disableNotifications } from '@/composables/useNotifications'
-import { ArrowLeft, Bell, BellRing, BusFront, ChevronDown, MapPinOff, Star, WifiOff } from 'lucide-vue-next'
+import { ArrowLeft, Bell, BellRing, BusFront, ChevronDown, MapPinned, MapPinOff, Navigation, Star, WifiOff } from 'lucide-vue-next'
+import RefreshBar from '@/components/page/RefreshBar.vue'
+import RecentStops from '@/components/station/RecentStops.vue'
+import { useNow } from '@/composables/useNow'
+import { useRecentStops, type RecentStop } from '@/composables/useRecentStops'
+import { requestTripTo } from '@/composables/tripRequest'
+import { expectList } from '@/components/sidebar/requests'
+import '@/assets/motion.css'
 import PageSkeleton from '@/components/page/PageSkeleton.vue'
 import PageState from '@/components/page/PageState.vue'
 import StationTimetable from '@/components/station/StationTimetable.vue'
@@ -150,15 +184,18 @@ const station = ref<Station | null>(null)
 const routes = ref<Route[]>([])
 /** orarul static al stației, încărcat o singură dată (nu se schimbă cât stă pagina deschisă) */
 const schedule = shallowRef<StationScheduleEntry[]>([])
-const now = ref(Date.now())
+const { now, tick } = useNow(1000)
+const { recentStops, remember, clear: clearRecentStops } = useRecentStops()
+/** Ultimul orar primit (ms). */
+const updatedAt = ref<number | null>(null)
+const refreshing = ref(false)
+const refreshFailed = ref(false)
 const loading = ref(true)
 const selectedLine = ref<string | null>(null)
 const showTimetable = ref(false)
 const favoriteAdded = ref(false)
 const error = ref<string | null>(null)
 const errorKind = ref<'notFound' | 'failed'>('failed')
-
-let clock: number | null = null
 
 const notificationsActive = ref(false)
 const notificationMessage = ref('')
@@ -244,7 +281,9 @@ const loadStationData = async () => {
     station.value = details
     routes.value = stationRoutes
     schedule.value = stationSchedule
-    now.value = Date.now()
+    tick()
+    updatedAt.value = Date.now()
+    remember(details)
   } catch (err: any) {
     if (id !== stationId.value) return
     if (err?.response?.status === 404) {
@@ -260,12 +299,61 @@ const loadStationData = async () => {
   }
 }
 
+/** Reîmprospătare pe loc: dacă eșuează, rămân datele de dinainte. */
+const refresh = async () => {
+  if (refreshing.value) return
+  const id = stationId.value
+  refreshing.value = true
+  refreshFailed.value = false
+  try {
+    const [stationRoutes, stationSchedule] = await Promise.all([
+      apiService.getStationRoutes(id),
+      apiService.getStationSchedule(id)
+    ])
+    if (id !== stationId.value) return
+    routes.value = expectList(stationRoutes)
+    schedule.value = expectList(stationSchedule)
+    tick()
+    updatedAt.value = Date.now()
+  } catch {
+    if (id === stationId.value) refreshFailed.value = true
+  } finally {
+    if (id === stationId.value) refreshing.value = false
+  }
+}
+
+const otherStops = computed(() => recentStops.value.filter(stop => stop.id !== stationId.value))
+const openStop = (stop: RecentStop) => { router.push(`/station/${stop.id}`) }
+
+const planTripHere = () => {
+  if (!station.value) return
+  const { id, name, latitude, longitude } = station.value
+  requestTripTo({ name, lat: latitude, lon: longitude, stationId: id })
+  router.push({ path: '/', query: { tab: 'plan' } })
+}
+
+const showOnMap = () => {
+  if (!station.value) return
+  const { name, latitude, longitude } = station.value
+  router.push({ path: '/', query: { lat: String(latitude), lon: String(longitude), zoom: '17', label: name } })
+}
+
+/** „Pleacă în N min” pentru plecările din următoarele 5 minute, după orar. */
+const leaveLabel = (arrivalTime: number): string => {
+  const seconds = Math.floor((arrivalTime - now.value) / 1000)
+  if (seconds > 5 * 60) return ''
+  return seconds < 60 ? t('tripLeaveNow') : t('tripLeaveIn', 'tripLeaveIn', { n: Math.floor(seconds / 60) })
+}
+
 // Aceeași componentă e refolosită la trecerea de la o stație la alta
 watch(() => route.params.id, id => {
   if (!id) return
   station.value = null
   routes.value = []
   schedule.value = []
+  updatedAt.value = null
+  refreshing.value = false
+  refreshFailed.value = false
   selectedLine.value = null
   showTimetable.value = false
   favoriteAdded.value = false
@@ -346,12 +434,10 @@ const toggleNotifications = async () => {
 onMounted(() => {
   loadStationData()
   liveStore.subscribe()
-  clock = window.setInterval(() => { now.value = Date.now() }, 1000)
 })
 
 onUnmounted(() => {
   liveStore.unsubscribe()
-  if (clock) clearInterval(clock)
 })
 </script>
 
@@ -479,6 +565,68 @@ onUnmounted(() => {
   background: #fff;
   border-color: #fff;
   color: #16181d;
+}
+
+.board-goto {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.goto-btn {
+  flex: 1 1 140px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid #3a3e48;
+  border-radius: 12px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+}
+
+.goto-btn:hover {
+  background: #2b2e36;
+}
+
+.goto-btn--primary,
+.goto-btn--primary:hover {
+  border-color: #fff;
+  background: #fff;
+  color: #16181d;
+}
+
+.goto-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px #8aa2f5;
+}
+
+.departures-refresh {
+  padding-top: 6px;
+}
+
+.departures-recent {
+  padding: 12px 4px 0;
+}
+
+.departure--next {
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--text-primary);
+}
+
+.departure-soon {
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+  font-size: 12px;
+  font-weight: var(--fw-bold);
 }
 
 .feedback {
