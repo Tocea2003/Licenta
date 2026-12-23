@@ -26,6 +26,7 @@ de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e op�
 | 5C — rulare cap-coadă pe brokeri reali | ✅ manual, 22 dec. (`docs/experiments/stage5-live-run.md`); neînregistrată video |
 | Validare pe poziții reale | ✅ o seară (22 dec., 109 min): acoperire 91,4%, simulator calibrat parțial; acuratețea pe date reale rămâne necunoscută (`docs/experiments/stage3-real-data-validation.md`) |
 | Producția (Render + Supabase) | ❌ baza Supabase e oprită; de repornit și de importat calendarul GTFS |
+| Rezultate holding pe model calibrat | ✅ cu întârzieri la plecare și analiză de sensibilitate (`docs/experiments/stage4-holding-calibrated.md`) |
 | Redactarea lucrării | ⏳ neînceput |
 
 ## Calendar

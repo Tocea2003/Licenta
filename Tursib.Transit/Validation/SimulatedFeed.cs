@@ -32,6 +32,8 @@ public sealed record SimulatedFeed(IReadOnlyList<PositionReport> Reports, IReadO
         var reports = new List<PositionReport>();
         foreach (var (tripId, samples) in run.Trajectories.OrderBy(t => t.Key, StringComparer.Ordinal))
         {
+            // A bus still waiting (late) at its first stop when the run ends has no departure yet.
+            if (!vehicleOf.TryGetValue(tripId, out var vehicleId)) continue;
             var trip = net.Trips[tripId];
             var pattern = net.PatternOf(trip);
             var shape = net.ShapeOf(pattern);
@@ -51,7 +53,7 @@ public sealed record SimulatedFeed(IReadOnlyList<PositionReport> Reports, IReadO
                 if (noiseM > 0)
                     position = Geodesy.FromLocal(position, new LocalPoint(noiseM * rng.NextNormal(), noiseM * rng.NextNormal()));
                 var next = Array.FindIndex(pattern.StopDistM, d => d >= dist - 1e-6);
-                reports.Add(new PositionReport(midnightUnix + sec, vehicleOf[tripId], trip.RouteId, position,
+                reports.Add(new PositionReport(midnightUnix + sec, vehicleId, trip.RouteId, position,
                     net.Stops[pattern.StopIds[next < 0 ? pattern.StopCount - 1 : next]].Name, tripId));
             }
         }

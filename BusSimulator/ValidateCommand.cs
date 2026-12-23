@@ -268,7 +268,7 @@ namespace BusSimulator
                 : throw new ArgumentException($"'{value}' is not HH:MM");
         }
 
-        private static SimulationOptions ParseSimulator(string value)
+        internal static SimulationOptions ParseSimulator(string value)
         {
             var o = new SimulationOptions();
             foreach (var item in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -282,7 +282,10 @@ namespace BusSimulator
                     "base" => o with { DwellBaseSec = v },
                     "board" => o with { BoardSecPerPax = v },
                     "max" => o with { MaxSpeedMps = v },
-                    _ => throw new ArgumentException($"unknown simulator setting '{pair[0]}' (cv, pax, base, board, max)"),
+                    "late" => o with { TerminalDelayMedianSec = v },
+                    "sigma" => o with { TerminalDelaySigma = v },
+                    "latemax" => o with { TerminalDelayMaxSec = v },
+                    _ => throw new ArgumentException($"unknown simulator setting '{pair[0]}' (cv, pax, base, board, max, late, sigma, latemax)"),
                 };
             }
             return o;

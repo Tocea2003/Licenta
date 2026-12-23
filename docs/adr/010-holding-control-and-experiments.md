@@ -78,6 +78,10 @@ cu `NoControlPolicy`. Constrângeri:
   holding-ul nu mai aduce un câștig practic. Concluzia depinde deci de calibrarea cererii. Intervalul programat
   transmis politicilor este acum cel față de plecarea precedentă din aceeași stație, indiferent de tipar, iar
   plecările dublate nu sunt reținute.
+- (−) **Completare 2026-12-23, model calibrat** (`docs/experiments/stage4-holding-calibrated.md`): cu parametrii
+  calibrați pe o seară de poziții reale și cu întârzieri la plecarea de la capăt, `threshold` câștigă 6–15 s
+  (1,7–3% din așteptare), din care 9–13 s și fără reținere la capăt. Fără acele întârzieri câștigul era sub 5 s,
+  iar cu întârzieri moderate e 2–8 s: rezultatul depinde de neregularitatea plecărilor.
 - (−) Așteptarea măsurată e doar la stație; timpul în plus al pasagerilor deja îmbarcați nu e inclus.
 - (−) Motorul nu modelează depășirea sau capacitatea vehiculului; politica Daganzo are un tranzient de
   pornire (reținerea crește de la 0 la regimul stabil) care influențează puțin media pe o fereastră de 3 ore.

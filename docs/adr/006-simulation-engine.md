@@ -79,3 +79,11 @@ simulatorul vechi) și, în plus, de un *ground truth* pe care etapa 3C (trip ma
 - (−) Modul „schedule" pornește cu o fereastră de „încălzire" de o oră: cursele plecate cu mai
   mult de o oră în urmă nu apar imediat. E suficient pentru majoritatea traseelor; `SIM_CLOCK_OFFSET_MIN`
   ajută la demo-urile de noapte.
+
+## Completare 2026-12-23: întârzierea la plecarea de la capăt
+
+Validarea pe poziții reale a arătat că un motor care pleacă la secundă produce mult mai puțin bunching decât
+realitatea. `SimulationOptions.TerminalDelayMedianSec`/`TerminalDelaySigma`/`TerminalDelayMaxSec` adaugă o întârziere
+log-normală la prima stație, trasă pe (sămânță, cursă), ca politicile să rămână comparate pe aceleași trageri. Cu ea,
+un autobuz ia pasagerii sosiți de la plecarea celui din față până la propria plecare. Oprită implicit: fără ea
+rezultatele sunt cele de înainte.

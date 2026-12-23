@@ -183,8 +183,10 @@ evaluare l-a schimbat cu ~10% (55 față de 61).
   [stage4-holding-real-lines.md](stage4-holding-real-lines.md) nu trebuie prezentate ca valabile pentru Sibiu.
 - Nici concluzia „la cerere mică holding-ul nu are ce corecta” (§6 acolo) nu se transferă: pe liniile 1 și 2 există
   neregularitate pe care modelul cu cerere mică nu o produce.
-- Pasul următor în simulator ar fi zgomot la plecarea de la capăt (măsurat aici) și întârzieri corelate de trafic,
-  apoi reluarea experimentelor de holding.
+- **Făcut 2026-12-23:** întârzierea la plecarea de la capăt e acum în simulator și apropie mult regularitatea de cea
+  reală (episoade pe oră 2,4 → 25,5, real 33,5; CV pe linia 1 0,20 → 0,48, real 0,48). Experimentele de holding au fost
+  reluate: [stage4-holding-calibrated.md](stage4-holding-calibrated.md).
+- Rămân de modelat întârzierile corelate de trafic și staționarea în afara stațiilor.
 
 ## 8. Ce nu se poate concluziona
 

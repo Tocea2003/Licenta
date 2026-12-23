@@ -21,7 +21,7 @@ namespace BusSimulator
         public const string Usage = """
             Usage: experiment --network <file.json | http(s)://backend | synthetic[:stops[:headwaySec]]>
                               [--route N] [--dir 0] --from 07:00 --to 10:00 [--seeds 30] [--seed 1]
-                              [--perturb delay:<tripId>@<stopIdx>:180]... [--demand 1.5]
+                              [--perturb delay:<tripId>@<stopIdx>:180]... [--demand 1.5] [--model cv=0.2,pax=0.35,base=3,late=34,sigma=1.84] [--terminal-hold no]
                               [--policies none,threshold[:alpha:max],daganzo[:slack:alpha:max]]
                               [--date yyyy-MM-dd] [--out file.md] [--csv file.csv]
               --network   TransitNetworkDto JSON file, a backend base URL (GET {url}/api/twin/network),
@@ -79,12 +79,13 @@ namespace BusSimulator
                 return 1;
             }
 
-            var options = new SimulationOptions(Seed: parsed.Seed, DemandMultiplier: parsed.Demand);
+            var options = parsed.Model with { Seed = parsed.Seed, DemandMultiplier = parsed.Demand };
             Console.Error.WriteLine($"experiment: route {routeId}, {tripsInScope} trips, {GtfsTime.Format(parsed.FromSec)}-{GtfsTime.Format(parsed.ToSec)}, "
                                     + $"{parsed.Seeds} seeds from {parsed.Seed}, demand x{parsed.Demand.ToString(CultureInfo.InvariantCulture)}, "
                                     + $"{parsed.Policies.Count} policies");
 
-            var summaries = ExperimentRunner.Run(net, scenario, options, parsed.Policies, parsed.Seeds);
+            var summaries = ExperimentRunner.Run(net, scenario, options, parsed.Policies, parsed.Seeds,
+                new DefaultControlStopSelector(net, parsed.TerminalHold));
             var markdown = Render(parsed, routeId, tripsInScope, summaries);
 
             Console.WriteLine(markdown);
@@ -106,7 +107,8 @@ namespace BusSimulator
             var sb = new StringBuilder();
             sb.AppendLine($"Linia {routeId}, direcția {(a.DirectionId?.ToString() ?? "toate")}, cursele care pornesc între "
                           + $"{GtfsTime.Format(a.FromSec)} și {GtfsTime.Format(a.ToSec)} ({trips} curse), "
-                          + $"{a.Seeds} replicări (semințe {a.Seed}..{a.Seed + a.Seeds - 1}), multiplicator de cerere {a.Demand.ToString(CultureInfo.InvariantCulture)}.");
+                          + $"{a.Seeds} replicări (semințe {a.Seed}..{a.Seed + a.Seeds - 1}), multiplicator de cerere {a.Demand.ToString(CultureInfo.InvariantCulture)}, "
+                          + $"model {a.ModelText ?? "implicit"}{(a.TerminalHold ? "" : ", fără reținere la capăt")}.");
             sb.AppendLine();
             sb.AppendLine("Perturbări: " + (a.Perturbations.Count == 0 ? "niciuna" : string.Join("; ", a.Perturbations.Select(Describe))));
             sb.AppendLine();
@@ -169,6 +171,9 @@ namespace BusSimulator
         public int Seeds { get; private set; } = 30;
         public int Seed { get; private set; } = 1;
         public double Demand { get; private set; } = 1.0;
+            public SimulationOptions Model { get; private set; } = new();
+            public string? ModelText { get; private set; }
+            public bool TerminalHold { get; private set; } = true;
         public DateOnly? Date { get; private set; }
         public string? OutPath { get; private set; }
         public string? CsvPath { get; private set; }
@@ -199,6 +204,14 @@ namespace BusSimulator
                     case "--seeds": r.Seeds = ParseInt(key, value); break;
                     case "--seed": r.Seed = ParseInt(key, value); break;
                     case "--demand": r.Demand = ParseDouble(key, value); break;
+                    case "--model": r.Model = ValidateCommand.ParseSimulator(value); r.ModelText = value; break;
+                    case "--terminal-hold": r.TerminalHold = value switch
+                        {
+                            "yes" => true,
+                            "no" => false,
+                            _ => throw new ArgumentException("--terminal-hold takes yes or no"),
+                        };
+                        break;
                     case "--date": r.Date = DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
                         ? d : throw new ArgumentException($"{key}: '{value}' is not yyyy-MM-dd"); break;
                     case "--out": r.OutPath = value; break;

@@ -14,6 +14,9 @@ namespace Tursib.Transit.Simulation;
 /// <param name="DwellBaseSec">Fixed part of a stop dwell (doors, etc.).</param>
 /// <param name="BoardSecPerPax">Seconds of dwell added per boarding passenger.</param>
 /// <param name="MaxSpeedMps">Free-flow speed cap; travel time never implies a faster speed.</param>
+/// <param name="TerminalDelayMedianSec">Median of the random (log-normal) delay with which a bus leaves its first stop; 0 turns it off.</param>
+/// <param name="TerminalDelaySigma">Sigma of that delay's logarithm: how long its tail is.</param>
+/// <param name="TerminalDelayMaxSec">Longest random delay at the first stop.</param>
 public sealed record SimulationOptions(
     int Seed = 1,
     double TickSec = 1,
@@ -22,7 +25,10 @@ public sealed record SimulationOptions(
     double DemandMultiplier = 1.0,
     double DwellBaseSec = 6,
     double BoardSecPerPax = 2.5,
-    double MaxSpeedMps = 14);
+    double MaxSpeedMps = 14,
+    double TerminalDelayMedianSec = 0,
+    double TerminalDelaySigma = 0,
+    double TerminalDelayMaxSec = 900);
 
 /// <summary>A deliberate disturbance injected into a scenario (base type).</summary>
 public abstract record Perturbation;

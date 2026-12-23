@@ -344,7 +344,8 @@ public sealed class SimulationEngine
 
     /// <summary>
     /// The vehicle leaves its first stop at the scheduled departure time, plus any injected
-    /// delay and any hold a policy asks for at the first stop (a terminal hold).
+    /// delay, the random terminal delay (<see cref="SimulationOptions.TerminalDelayMedianSec"/>)
+    /// and any hold a policy asks for at the first stop (a terminal hold).
     /// </summary>
     private void Dispatch(Vehicle v)
     {
@@ -354,20 +355,28 @@ public sealed class SimulationEngine
         double scheduledDep = t.DepSec[0];
 
         var h0 = Headway(t.RouteId, t.DirectionId, stopId0, scheduledDep);
-        var boardings = Boardings(v, 0, h0);
-        v.Load = boardings;
-
+        var key = (t.RouteId, t.DirectionId, stopId0);
         _delays.TryGetValue((t.TripId, 0), out var extra);
-        var readySec = scheduledDep + extra;
-        var hold = DecideHold(v, 0, stopId0, scheduledDep, h0, readySec, delaySec: 0);
+        var late = TerminalDelay(t.TripId);
+        var readySec = scheduledDep + extra + late;
+
+        // With random terminal delays a bus takes whoever arrived since the bus ahead left (its
+        // planned departure, which may be after this trip's scheduled one), up to its own departure.
+        var waiting = h0;
+        if (_opt.TerminalDelayMedianSec > 0)
+            waiting = _plannedDeparture.TryGetValue(key, out var ahead)
+                ? Math.Max(0, readySec - ahead)
+                : h0 + (readySec - scheduledDep);
+        var boardings = Boardings(v, 0, waiting);
+        v.Load = boardings;
+        var hold = DecideHold(v, 0, stopId0, scheduledDep, h0, readySec, delaySec: late);
         if (hold > 0) boardings += HoldBoardings(v, 0, hold);
         v.Load = boardings;
 
-        var key = (t.RouteId, t.DirectionId, stopId0);
         _plannedDeparture[key] = readySec + hold;
         _leaderScheduledDep[key] = t.DepSec[0];
 
-        if (extra == 0 && hold == 0)
+        if (extra == 0 && late == 0 && hold == 0)
         {
             _stopEvents.Add(new StopEvent(v.VehicleId!, t.TripId, t.RouteId, t.DirectionId, 0, stopId0,
                 scheduledDep, scheduledDep, boardings, 0));
@@ -444,6 +453,15 @@ public sealed class SimulationEngine
         var lambda = _opt.PaxPerMinPerStop * _opt.DemandMultiplier / 60.0;
         var rng = SimRandom.For(_opt.Seed, v.Trip.TripId, stopIndex, "boardings-hold");
         return rng.NextPoisson(Math.Max(0, lambda * holdSec));
+    }
+
+    /// <summary>How late the trip leaves its first stop, drawn per (seed, trip) so every policy sees the same.</summary>
+    private double TerminalDelay(string tripId)
+    {
+        if (!(_opt.TerminalDelayMedianSec > 0)) return 0;
+        var rng = SimRandom.For(_opt.Seed, tripId, 0, "terminal");
+        var delay = _opt.TerminalDelayMedianSec * Math.Exp(Math.Max(0, _opt.TerminalDelaySigma) * rng.NextNormal());
+        return Math.Clamp(delay, 0, Math.Max(0, _opt.TerminalDelayMaxSec));
     }
 
     /// <summary>Starts the run from stop <paramref name="fromIdx"/> at <paramref name="departSec"/>.</summary>

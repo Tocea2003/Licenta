@@ -6,6 +6,9 @@ script din CSV-urile rulărilor, cu aceleași formule ca raportul CLI; seriile p
 de bază din §5 sunt în `docs/experiments/stage4-holding-real-lines.csv`. Decizia de proiectare e în
 [ADR-010](../adr/010-holding-control-and-experiments.md).
 
+**Actualizare 2026-12-23:** concluziile de folosit sunt cele din [stage4-holding-calibrated.md](stage4-holding-calibrated.md), cu
+modelul calibrat pe poziții reale.
+
 **Pe scurt**
 
 - Cu modelul de cerere folosit până acum (1 pasager/min/stație), `threshold` ajută pe liniile 1 și 2 la vârf:
