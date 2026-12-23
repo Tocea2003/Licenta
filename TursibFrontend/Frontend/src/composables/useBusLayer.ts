@@ -66,7 +66,7 @@ export function useBusLayer(options: BusLayerOptions) {
   /** Pune stratul la loc dacă nu e pe hartă și nu arătăm o călătorie. */
   function ensureAttached() {
     const map = options.map()
-    if (!map || attached || options.showMultimodal() || options.showTransfer()) return
+    if (!map || attached || options.showMultimodal() || options.showTransfer() || options.showAlternatives()) return
     group.addTo(map)
     attached = true
   }

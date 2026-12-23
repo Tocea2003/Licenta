@@ -68,6 +68,7 @@ export function estimateAlternatives(
   endStationId: number,
   routes: readonly Route[],
   stationsByRoute: ReadonlyMap<number, Station[]>,
+  labels: { fastest: string; longer: string } = { fastest: 'fastest', longer: 'scenic' },
 ): Alternative[] {
   const stationsOf = (route: Route) => stationsByRoute.get(route.id) ?? []
   const indexOf = (stations: Station[], id: number) => stations.findIndex(s => s.id === id)
@@ -130,8 +131,8 @@ export function estimateAlternatives(
 
   alternatives.sort((a, b) => a.totalDuration - b.totalDuration)
   if (alternatives.length > 0) {
-    alternatives[0]!.routeCategory = 'fastest'
-    if (alternatives.length > 1) alternatives[alternatives.length - 1]!.routeCategory = 'scenic'
+    alternatives[0]!.routeCategory = labels.fastest
+    if (alternatives.length > 1) alternatives[alternatives.length - 1]!.routeCategory = labels.longer
   }
   alternatives.forEach((alternative, index) => { alternative.routeRank = index + 1 })
   return alternatives.slice(0, MAX_ALTERNATIVES)

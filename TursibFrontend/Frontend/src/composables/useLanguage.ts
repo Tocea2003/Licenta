@@ -551,6 +551,7 @@ const dictionary: Dictionary = {
   waitApprox: { ro: 'Așteptare ~', en: 'Wait ~' },
   routeSelected: { ro: 'Rută selectată', en: 'Route selected' },
   selectRoute: { ro: 'Selectează ruta', en: 'Select route' },
+  tripLonger: { ro: 'Traseu mai lung', en: 'Longer route' },
   noTransfer: { ro: 'Fără transfer', en: 'No transfer' },
   optionSingular: { ro: 'opțiune', en: 'option' },
   optionPlural: { ro: 'opțiuni', en: 'options' },
@@ -967,6 +968,7 @@ const dictionary: Dictionary = {
 }
 
 const germanOverrides: Record<string, string> = {
+  tripLonger: 'Längere Route',
   shellSearchPlaceholder: 'Haltestelle, Linie oder Adresse suchen',
   shellSearchResults: 'Suchergebnisse',
   shellSearchClear: 'Suche löschen',

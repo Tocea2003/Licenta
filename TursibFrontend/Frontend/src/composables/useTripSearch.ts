@@ -40,7 +40,7 @@ export function useTripSearch(options: TripSearchOptions) {
       const routes = await apiService.getRoutes()
       const stationsByRoute = new Map<number, Station[]>()
       for (const route of routes) stationsByRoute.set(route.id, await apiService.getRouteStations(route.id))
-      return estimateAlternatives(startId, endId, routes, stationsByRoute)
+      return estimateAlternatives(startId, endId, routes, stationsByRoute, { fastest: t('fastest'), longer: t('tripLonger') })
     } catch {
       return []
     }
