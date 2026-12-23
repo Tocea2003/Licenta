@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using TursibBackend.Services.Control;
 using TursibBackend.Services.Observability;
 using TursibBackend.Services.Twin;
 
@@ -41,8 +42,28 @@ public static class EventPipelineExtensions
             services.AddSingleton<TwinQueue>();
             services.AddSingleton<BunchingRecorder>();
             services.AddHostedService<BunchingReconciliationService>();   // before the twin: closes rows a previous run left open
+            services.AddLiveControl(configuration);                       // before the twin, which drives it
             services.AddHostedService<TwinService>();
         }
         return true;
+    }
+
+    /// <summary>
+    /// The holding loop of stage 4C: only with Control:Enabled (default false). Its parameters are
+    /// checked here, so a wrong policy name stops the start-up.
+    /// </summary>
+    private static void AddLiveControl(this IServiceCollection services, IConfiguration configuration)
+    {
+        var section = configuration.GetSection(ControlOptions.Section);
+        var options = section.Get<ControlOptions>() ?? new ControlOptions();
+        if (!options.Enabled)
+            return;
+        options.CreatePolicy();
+
+        services.Configure<ControlOptions>(section);
+        services.AddSingleton<ControlMqttGateway>();
+        services.AddSingleton<IHoldCommandPublisher>(sp => sp.GetRequiredService<ControlMqttGateway>());
+        services.AddHostedService(sp => sp.GetRequiredService<ControlMqttGateway>());
+        services.AddSingleton<ControlCoordinator>();
     }
 }

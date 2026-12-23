@@ -27,4 +27,9 @@
     <ProjectReference Include="..\TursibBackend\TursibBackend.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The simulator's side of the control loop (stage 4C), tested against the backend's over a real broker -->
+    <Compile Include="..\BusSimulator\CommandListener.cs" Link="Simulator\CommandListener.cs" />
+  </ItemGroup>
+
 </Project>

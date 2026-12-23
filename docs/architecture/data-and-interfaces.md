@@ -1,7 +1,7 @@
 # Date și interfețe
 
 Catalog al interfețelor sistemului: MQTT, Kafka, SignalR, REST, GTFS-Realtime, tabelele GTFS și tabelele
-PostgreSQL relevante pentru twin. Starea descrisă este `main` la 2026-12-22. Containerele sunt în [c4.md](c4.md), cerințele în
+PostgreSQL relevante pentru twin. Starea descrisă este `main` la 2026-12-22 (plus controlul live, 23 dec.). Containerele sunt în [c4.md](c4.md), cerințele în
 [../requirements.md](../requirements.md).
 
 ## 1. Parcursul unei poziții
@@ -80,6 +80,16 @@ câmpurile necunoscute sunt ignorate la deserializare, deci consumatorii vechi r
 
 Numele câmpurilor sunt cele pe care frontend-ul le citea deja din Firebase (`TopicsTests.SerializedJsonUsesTheFieldNamesTheFrontendReads`).
 
+### Controlul live (ADR-013, doar cu `Control__Enabled=true`)
+
+| Topic | Publicator → abonat | Payload (`Tursib.Contracts/HoldCommand.cs`) |
+|---|---|---|
+| `tursib/vehicles/{routeId}/{vehicleId}/command` | backend → simulator (modul `schedule`, `PUBLISH_TARGETS` cu `mqtt`) | `HoldCommand`: `schemaVersion`, `commandId`, `vehicleId`, `routeId`, `tripId`, `stopId`, `holdSeconds`, `issuedAt`, `expiresAt`, `policy` |
+| `tursib/vehicles/{routeId}/{vehicleId}/command/ack` | simulator → backend | `HoldCommandAck`: `schemaVersion`, `commandId`, `vehicleId`, `status` (`applied`, `rejected`), `reason`, `timestamp` |
+
+QoS 1, fără `retain`. Vehiculul ignoră redelivrările aceleiași comenzi și respinge comenzile expirate
+sau cu reținere peste 600 s. Ingestia nu se abonează la aceste topicuri.
+
 ## 3. Kafka
 
 | Topic | Partiții (în `docker-compose.yml`) | Cheie | Valoare | Producător | Consumator |
@@ -105,6 +115,7 @@ limitarea de rată.
 | client → server | `WatchRoute(routeId)` / `UnwatchRoute(routeId)` | int | intră/iese din grupul `route-{routeId}` |
 | server → client | `twin` | listă `TwinVehicleDto` | la fiecare `Twin:EvaluateEverySec` (2 s), doar vehiculele schimbate, doar către grupul liniei |
 | server → client | `bunching` (ADR-009) | `BunchingMessageDto` (episod + `closed`) | la deschiderea/închiderea unui episod, către grupul liniei |
+| server → client | `control` (ADR-013) | `HoldAdviceDto` (sfat și starea lui) | la trimitere, aplicare sau expirare, către grupul liniei; doar cu controlul pornit |
 
 `TwinVehicleDto`: `vehicleId`, `tripId`, `routeId`, `directionId`, `lat`, `lon`, `distanceAlongM`, `progress`,
 `delaySec`, `nextStopId`, `status`, `timestamp`. Câmpurile de cursă sunt `null` cât vehiculul nu e potrivit.
@@ -156,6 +167,7 @@ pot depăși 86 400). Răspunsul e comprimat (Brotli/Gzip); ~3,4 MB necomprimat 
 | `GET /api/history/positions?from=&to=&routeId=&vehicleId=` | Admin | replay: fereastră ≤ 1 h, ≤ 50 000 rânduri |
 | `GET /api/bunching/events?from=&to=&routeId=` | Admin | episoade de bunching (fereastră ≤ 7 zile, altfel 400) |
 | `GET /api/bunching/summary?date=yyyy-MM-dd` | Admin | episoade per linie în ziua locală, cu cele încă deschise |
+| `GET /api/control/advice?routeId=&limit=` | Admin | `enabled`, politica și sfaturile de reținere, cele mai noi primele (ADR-013) |
 | `GET /api/debug/*` | doar în Development | diagnostic (`/api/debug/services` este public în Development) |
 
 Comenzi de întreținere (rulează după migrări și se opresc): `dotnet run -- copy-from-sqlite <fișier>` și
@@ -219,6 +231,8 @@ date: se pierde la repornire și se reconstruiește din Kafka (de la offset-ul c
 | `Kafka__BootstrapServers` | pornește consumatorul, hub-ul, istoricul și (implicit) twin-ul; gol = pipeline oprit |
 | `Kafka__GroupId`, `HistorySampleSeconds`, `HistoryRetentionDays`, `StaleAfterSeconds`, `BroadcastIntervalMs` | parametrii pipeline-ului (implicit `tursib-backend`, 5, 3, 120, 500) |
 | `Twin__Enabled`, `EvaluateEverySec`, `ClockOffsetMinutes`, `TrajectoryMinutes`, `TrajectorySampleSeconds` | twin (implicit true, 2, 0, 120, 5) |
+| `Control__Enabled`, `Policy`, `Alpha`, `SlackSec`, `MaxHoldSec`, `AllStops`, `DecisionDistanceM`, `AtStopToleranceM`, `MinHoldSec`, `CommandTtlSec`, `MqttHost`, `MqttPort` | control live (implicit false, `threshold`, parametrii politicii, false, 200, 30, 5, 180, `localhost`, 1883) |
+| `SIM_ACCEPT_COMMANDS` | simulator: `false` ignoră comenzile de reținere |
 | `PUBLISH_TARGETS`, `MQTT_HOST`, `MQTT_PORT`, `FIREBASE_URL`, `TURSIB_API_URL` | simulator |
 | `SIM_MODE`, `SIM_ROUTES`, `SIM_SEED`, `SIM_SEND_TRIP_ID`, `SIM_CLOCK_OFFSET_MIN`, `NETWORK_FILE` | simulator în modul `schedule` |
 | `MQTT_HOST`, `MQTT_PORT`, `KAFKA_BOOTSTRAP_SERVERS` | ingestie |

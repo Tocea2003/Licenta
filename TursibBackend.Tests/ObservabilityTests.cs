@@ -213,7 +213,9 @@ public class PublicObservabilityEndpointTests : IClassFixture<StrictGeneralLimit
                      "tursib_twin_vehicles{state=\"matched\"}", "tursib_twin_vehicles{state=\"unmatched\"}",
                      "tursib_signalr_messages_total{type=\"positions\"}", "tursib_signalr_messages_total{type=\"twin\"}",
                      "tursib_signalr_messages_total{type=\"bunching\"}", "tursib_bunching_episodes_opened_total",
-                     "tursib_bunching_episodes_closed_total", "tursib_bunching_episodes_open"
+                     "tursib_bunching_episodes_closed_total", "tursib_bunching_episodes_open",
+                     "tursib_signalr_messages_total{type=\"control\"}", "tursib_control_commands_total{state=\"sent\"}",
+                     "tursib_control_commands_total{state=\"applied\"}", "tursib_control_commands_total{state=\"expired\"}"
                  })
             Assert.True(Metrics.Value(body, series) == 0, $"{series} in\n{body}");
         Assert.Contains("dotnet_", body);

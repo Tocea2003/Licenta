@@ -1,7 +1,9 @@
 import { adminApi } from '@/services/adminService'
 import type {
   BunchingEvent,
+  ControlStatus,
   HeadwayStats,
+  HoldAdvice,
   Resource,
   RouteHeadways,
   RouteOption,
@@ -80,6 +82,15 @@ export function normalizeEvents(raw: unknown): BunchingEvent[] {
   return asArray<BunchingEvent>(raw).map((e) => ({ ...e, endedAt: e.endedAt ?? null }))
 }
 
+export function normalizeControl(raw: unknown): ControlStatus {
+  const r = (raw ?? {}) as Partial<ControlStatus>
+  return {
+    enabled: r.enabled === true,
+    policy: r.policy ?? null,
+    advice: asArray<HoldAdvice>(r.advice).map((a) => ({ ...a, reason: a.reason ?? null })),
+  }
+}
+
 export const dispatchService = {
   /** Lista de trasee pentru selector (endpoint public). */
   async getRoutes(): Promise<RouteOption[]> {
@@ -102,5 +113,10 @@ export const dispatchService = {
   /** Intervalul e în secunde unix; fără from/to backend-ul întoarce ultimele 24 h, cele mai noi primele. */
   getBunchingEvents(routeId?: number, from?: number, to?: number): Promise<Resource<BunchingEvent[]>> {
     return fetchResource('/bunching/events', { from, to, routeId }, normalizeEvents)
+  },
+
+  /** Sfaturile de reținere, cele mai noi primele; `enabled: false` când controlul live e oprit. */
+  getControlAdvice(routeId?: number): Promise<Resource<ControlStatus>> {
+    return fetchResource('/control/advice', { routeId }, normalizeControl)
   },
 }

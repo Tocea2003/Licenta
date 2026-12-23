@@ -22,6 +22,7 @@ vi.mock('@/services/dispatchService', () => {
       getTrajectories: vi.fn().mockResolvedValue({ state: 'ok', data: traj }),
       getHeadways: vi.fn().mockResolvedValue({ state: 'ok', data: { routeId: 1, directionId: 0, asOf: '', samples: [], stats: { count: 0, meanHeadwaySec: null, cv: null, meanWaitSec: null } } }),
       getBunchingEvents: vi.fn().mockResolvedValue({ state: 'ok', data: [] }),
+      getControlAdvice: vi.fn().mockResolvedValue({ state: 'ok', data: { enabled: false, policy: null, advice: [] } }),
     },
   }
 })

@@ -12,7 +12,8 @@ namespace TursibBackend.Hubs;
 /// <see cref="WatchRoute"/> joins the group of a route and receives the matched state of that
 /// route's vehicles (trip id, progress, delay, next stop) as it changes. The map messages above
 /// are unaffected — the twin uses its own per-route groups. The same group also
-/// receives "bunching" messages when a bunching episode opens or closes (stage 4A).
+/// receives "bunching" messages when a bunching episode opens or closes (stage 4A) and, with
+/// live control on, "control" messages (stage 4C).
 /// </para>
 /// </summary>
 public sealed class VehiclesHub : Hub
@@ -30,6 +31,12 @@ public sealed class VehiclesHub : Hub
     /// (<see cref="Services.Twin.BunchingMessageDto"/>, stage 4A).
     /// </summary>
     public const string BunchingMessage = "bunching";
+
+    /// <summary>
+    /// A holding advice of a watched route that was sent, applied or expired
+    /// (<see cref="Services.Control.HoldAdviceDto"/>, stage 4C).
+    /// </summary>
+    public const string ControlMessage = "control";
 
     /// <summary>SignalR group name for the twin state of one route.</summary>
     public static string RouteGroup(int routeId) => $"route-{routeId}";

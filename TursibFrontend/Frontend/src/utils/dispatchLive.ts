@@ -2,7 +2,7 @@
  * Îmbinarea pură dintre starea completă citită prin REST și mesajele SignalR primite între două citiri
  * (consola dispecerului). REST rămâne sursa stării; mesajele doar o aduc la zi până la următoarea citire.
  */
-import type { BunchingEvent, RouteTrajectories, TwinVehicle, VehicleTrajectory } from '@/types/dispatch'
+import type { BunchingEvent, HoldAdvice, RouteTrajectories, TwinVehicle, VehicleTrajectory } from '@/types/dispatch'
 
 /**
  * Un mesaj live și numărul ultimei cereri REST pornite când a sosit. Dacă `seq` >= numărul cererii
@@ -53,6 +53,43 @@ export function normalizeEpisode(raw: unknown): BunchingEvent | null {
     minDistanceM: e.minDistanceM,
     maxSeverity: e.maxSeverity,
   }
+}
+
+/** Mesajul `control`: un `reason` null lipsește din JSON. */
+export function normalizeAdvice(raw: unknown): HoldAdvice | null {
+  if (!isRecord(raw) || typeof raw.id !== 'string' || !Number.isFinite(raw.issuedAt)) return null
+  if (raw.state !== 'sent' && raw.state !== 'applied' && raw.state !== 'expired') return null
+  const a = raw as unknown as HoldAdvice
+  return { ...a, reason: a.reason ?? null }
+}
+
+/**
+ * Dacă `next` poate înlocui `current`: un sfat nu revine la „trimis”, iar „aplicat” e final
+ * (backend-ul poate trece „expirat prin timeout” în „aplicat”, nu și invers).
+ */
+const supersedes = (next: HoldAdvice, current: HoldAdvice) =>
+  current.state === 'sent' || (current.state === 'expired' && next.state === 'applied')
+
+export function addAdvice(known: LiveMap<HoldAdvice>, advice: HoldAdvice, seq: number): Map<string, LiveEntry<HoldAdvice>> {
+  const next = new Map(known)
+  const previous = next.get(advice.id)
+  if (previous && !supersedes(advice, previous.data)) return next
+  next.set(advice.id, { seq, data: advice })
+  return next
+}
+
+/** Sfaturile din REST aduse la zi cu cele live: fără duplicate, cele mai noi primele. */
+export function mergeAdvice(base: HoldAdvice[], live: LiveMap<HoldAdvice>, baseSeq: number): HoldAdvice[] {
+  const byId = new Map(base.map((a) => [a.id, a]))
+  for (const { seq, data } of live.values()) {
+    const known = byId.get(data.id)
+    if (!known) {
+      if (seq >= baseSeq) byId.set(data.id, data)
+    } else if (supersedes(data, known)) {
+      byId.set(data.id, data)
+    }
+  }
+  return [...byId.values()].sort((a, b) => b.issuedAt - a.issuedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
 /** Adaugă pozițiile noi peste cele cunoscute; o poziție mai veche decât cea păstrată se ignoră. */
