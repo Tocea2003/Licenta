@@ -58,6 +58,7 @@ Indexul complet și formatul sunt în [adr/README.md](adr/README.md).
 | [roadmap.md](roadmap.md) | Planul pe săptămâni până la predare (15 ianuarie 2027), ordinea de tăiere, riscuri |
 | [experiments/stage4-holding.md](experiments/stage4-holding.md) | Experimentele de holding pe linia sintetică (30 de replicări, IC 95%, diferențe pereche) |
 | [experiments/stage4-holding-real-lines.md](experiments/stage4-holding-real-lines.md) | Aceleași experimente pe orarul real al liniilor 1, 2 și 5, cu dependența de cererea presupusă |
+| [experiments/stage4-holding-calibrated.md](experiments/stage4-holding-calibrated.md) | Holding cu modelul calibrat pe poziții reale și sensibilitatea la cerere și zgomot; concluziile de folosit în lucrare |
 | [experiments/stage5-load-and-resilience.md](experiments/stage5-load-and-resilience.md) | Durata unui ciclu al twin-ului până la 5 000 de vehicule și testele de defecte |
 | [experiments/stage5-live-run.md](experiments/stage5-live-run.md) | Rularea cap-coadă pe brokeri reali: latență, debit, comportament la repornire |
 

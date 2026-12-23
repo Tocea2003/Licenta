@@ -14,8 +14,12 @@ public sealed class DefaultControlStopSelector : IControlStopSelector
 {
     private readonly Dictionary<(int RouteId, int DirectionId), HashSet<int>> _stopIds = new();
 
-    public DefaultControlStopSelector(TransitNetwork net)
+    private readonly bool _holdAtFirstStop;
+
+    /// <param name="holdAtFirstStop">False leaves only the mid-route control stops, as the live control does.</param>
+    public DefaultControlStopSelector(TransitNetwork net, bool holdAtFirstStop = true)
     {
+        _holdAtFirstStop = holdAtFirstStop;
         ArgumentNullException.ThrowIfNull(net);
         foreach (var routeId in net.RouteIds)
         {
@@ -54,5 +58,6 @@ public sealed class DefaultControlStopSelector : IControlStopSelector
     }
 
     public bool IsControlStop(int routeId, int directionId, int stopIndex, int stopId) =>
-        _stopIds.TryGetValue((routeId, directionId), out var ids) && ids.Contains(stopId);
+        (_holdAtFirstStop || stopIndex > 0)
+        && _stopIds.TryGetValue((routeId, directionId), out var ids) && ids.Contains(stopId);
 }
