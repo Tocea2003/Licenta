@@ -1,7 +1,7 @@
 import { onScopeDispose, readonly, ref, watch, type Ref } from 'vue'
 import type { HubConnection } from '@microsoft/signalr'
-import type { BunchingEvent, TwinVehicle } from '@/types/dispatch'
-import { normalizeEpisode, normalizeTwinVehicles } from '@/utils/dispatchLive'
+import type { BunchingEvent, HoldAdvice, TwinVehicle } from '@/types/dispatch'
+import { normalizeAdvice, normalizeEpisode, normalizeTwinVehicles } from '@/utils/dispatchLive'
 import { liveHubUrl, signalrEnabled } from '@/utils/liveSource'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5022/api'
@@ -24,12 +24,14 @@ export interface RouteTwinOptions {
   enabled: Readonly<Ref<boolean>>
   onVehicles: (vehicles: TwinVehicle[]) => void
   onEpisode: (episode: BunchingEvent) => void
+  /** mesajul `control` (stage 4C), trimis doar când controlul live e pornit */
+  onAdvice?: (advice: HoldAdvice) => void
   /** abonarea la rută a reușit (prima dată, la schimbarea rutei, după reconectare): se recitește starea completă */
   onWatching: () => void
 }
 
 /**
- * Mesajele `twin` și `bunching` ale rutei selectate, din hub-ul `/hubs/vehicles`.
+ * Mesajele `twin`, `bunching` și `control` ale rutei selectate, din hub-ul `/hubs/vehicles`.
  * Folosește o conexiune proprie, separată de cea a hărții (stores/liveBuses).
  */
 export function useRouteTwin(options: RouteTwinOptions) {
@@ -140,6 +142,11 @@ export function useRouteTwin(options: RouteTwinOptions) {
       if (hub !== connection) return
       const episode = normalizeEpisode(raw)
       if (episode && episode.routeId === routeId.value) options.onEpisode(episode)
+    })
+    connection.on('control', (raw: unknown) => {
+      if (hub !== connection) return
+      const advice = normalizeAdvice(raw)
+      if (advice && advice.routeId === routeId.value) options.onAdvice?.(advice)
     })
     connection.onreconnecting(() => {
       if (hub === connection) onDisconnected('reconnecting')

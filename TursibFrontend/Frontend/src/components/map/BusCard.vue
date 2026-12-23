@@ -38,7 +38,8 @@ const details = computed(() => {
 })
 
 const onKeydown = (event: KeyboardEvent) => {
-  if (event.key === 'Escape') emit('close')
+  // Un meniu sau căutarea au folosit deja acest Escape
+  if (event.key === 'Escape' && !event.defaultPrevented) emit('close')
 }
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))

@@ -59,6 +59,9 @@ folosit de planner și de simulator. Fără EF, fără IO, fără stare externă
   observații consecutive — atunci comutăm. La un rateu pasager (sub pragul de pierdere)
   păstrăm cursa și raportăm cea mai bună poziție, ca un singur punct GPS prost să nu arunce
   autobuzul.
+- **Completări după poziții reale** (23 dec. 2026, [validare](../experiments/stage3-real-data-validation.md)): fără sens
+  declarat, un vehicul care stă în mijlocul traseului (viteză ≤ 5 km/h) nu poate trece pe cursa din sensul opus,
+  decât la mai puțin de 200 m de capăt; un vehicul care își schimbă linia pierde imediat cursa veche.
 - **Întârziere = EMA** (`DelayAlpha`) a lui `serviceSec − ScheduledSecAt`. Cât timp autobuzul
   așteaptă în stația 0 înainte de plecare, întârzierea = `max(0, serviceSec − DepSec[0])`. La
   schimbarea cursei, EMA repornește din prima valoare.

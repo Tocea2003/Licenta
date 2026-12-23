@@ -6,6 +6,8 @@ import { useLanguage } from '@/composables/useLanguage'
 import PanelSkeleton from '@/components/sidebar/PanelSkeleton.vue'
 import PanelState from '@/components/sidebar/PanelState.vue'
 import RefreshBar from '@/components/page/RefreshBar.vue'
+import { formatClock } from '@/utils/marey'
+import { bucharestClock } from '@/utils/timetablePositions'
 import '@/assets/motion.css'
 
 export interface Departure {
@@ -62,10 +64,8 @@ const waiting = (seconds: number) => {
   return seconds <= SOON_SECONDS ? t('tripLeaveIn', 'tripLeaveIn', { n }) : t('tripInMinutes', 'tripInMinutes', { n })
 }
 
-const clock = (timestamp: number) => {
-  const date = new Date(timestamp)
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-}
+/** Ora plecării în Sibiu, nu în fusul dispozitivului. */
+const clock = (timestamp: number) => formatClock(bucharestClock(timestamp).sec)
 </script>
 
 <template>

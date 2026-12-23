@@ -7,6 +7,7 @@ import { fetchWalkingRoute } from '@/services/valhallaService'
 import { requestTripTo, tripRequest } from '@/composables/tripRequest'
 import { useRecentSearches } from '@/composables/useRecentSearches'
 import { useLanguage } from '@/composables/useLanguage'
+import { searchAddresses, type GeocodingResult } from '@/services/geocodingService'
 
 vi.mock('@/services/apiService', () => ({
   default: {
@@ -17,6 +18,7 @@ vi.mock('@/services/apiService', () => ({
   }
 }))
 vi.mock('@/services/valhallaService', () => ({ fetchWalkingRoute: vi.fn() }))
+vi.mock('@/services/geocodingService', () => ({ searchAddresses: vi.fn() }))
 vi.mock('@/stores/liveBuses', () => ({ useLiveBusesStore: () => ({ source: null, buses: [] }) }))
 
 const api = vi.mocked(apiService)
@@ -42,6 +44,7 @@ beforeEach(() => {
   useRecentSearches().clearRecentSearches()
   tripRequest.value = null
   api.getRoutes.mockResolvedValue([])
+  vi.mocked(searchAddresses).mockResolvedValue([])
   api.calculateRouteAlternatives.mockResolvedValue([])
   vi.mocked(fetchWalkingRoute).mockResolvedValue({
     distanceM: 2100, durationS: 1500, geometry: [], steps: [], approximate: false
@@ -125,7 +128,7 @@ describe('departure board', () => {
 
   it('counts down, lets in later departures and keeps the data when a refresh fails', async () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 23, 20, 50, 0))
+    vi.setSystemTime(new Date('2026-12-23T20:50:00+02:00'))
     api.getStationSchedule.mockResolvedValueOnce([entry('20:53:00'), entry('21:51:00')])
     open()
     await wrapper.find('#panel-tab-schedule').trigger('click')
@@ -160,5 +163,67 @@ describe('departure board', () => {
     await flushPromises()
 
     expect(api.getStationSchedule).toHaveBeenLastCalledWith(2)
+  })
+})
+
+describe('planner races', () => {
+  const address = (displayName: string): GeocodingResult =>
+    ({ lat: 45.75, lon: 24.1, displayName, addressDetails: {} }) as GeocodingResult
+  /** Geocodare care răspunde doar când spune testul. */
+  const slowGeocoder = () => {
+    const answers: ((results: GeocodingResult[]) => void)[] = []
+    vi.mocked(searchAddresses).mockImplementation(() => new Promise(resolve => answers.push(resolve)))
+    return { answerAll: (name: string) => answers.splice(0).forEach(resolve => resolve([address(name)])) }
+  }
+  const fields = () => wrapper.findAll('.endpoint')
+  const startTextSearch = async () => {
+    await fields()[0]!.find('input').setValue('strada Veche 1')
+    await fields()[1]!.find('input').setValue('strada Noua 2')
+    await wrapper.find('.btn-search-routes').trigger('click')
+  }
+
+  it('does not refill a field that was cleared while its address was still being looked up', async () => {
+    const geocoder = slowGeocoder()
+    open()
+    await startTextSearch()
+    await fields()[0]!.find('button.icon-btn').trigger('click')
+
+    geocoder.answerAll('Strada Veche 1')
+    await flushPromises()
+
+    expect(fields()[0]!.find('.field-value').exists()).toBe(false)
+  })
+
+  it('drops the search in flight when the ends are swapped before it resolved them', async () => {
+    const geocoder = slowGeocoder()
+    open()
+    await startTextSearch()
+    await wrapper.find('.swap-btn').trigger('click')
+
+    geocoder.answerAll('Strada Veche 1')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain(t('planAddressTitle'))
+    expect(wrapper.find('.field-value').exists()).toBe(false)
+    expect(api.calculateRouteAlternatives).not.toHaveBeenCalled()
+  })
+
+  it('keeps the start picked while the phone was still locating', async () => {
+    let found!: PositionCallback
+    vi.stubGlobal('navigator', {
+      geolocation: { getCurrentPosition: (ok: PositionCallback) => { found = ok } }
+    })
+    useRecentSearches().addRecentSearch({
+      query: 'Gara', type: 'station', result: { name: 'Gara', lat: 45.8, lon: 24.16, stationId: 1 }
+    })
+    open()
+    await chip(t('myLocation')).trigger('click')
+    await fields()[0]!.find('input').trigger('focus')
+    await chip('Gara').trigger('click')
+
+    found({ coords: { latitude: 45.7, longitude: 24.1 } } as GeolocationPosition)
+    await flushPromises()
+
+    expect(fields()[0]!.find('.field-value').text()).toBe('Gara')
   })
 })

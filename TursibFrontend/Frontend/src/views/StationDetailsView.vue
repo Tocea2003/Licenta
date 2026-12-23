@@ -169,6 +169,7 @@ import { apiErrorMessageKey } from '@/utils/apiErrors'
 import { formatEta, occupancyLevel } from '@/utils/busPopup'
 import { localeFor } from '@/utils/locale'
 import { fullTimetable, headsignFor, liveArrivals, mainDestinations, upcomingDepartures } from '@/utils/stationBoard'
+import { bucharestClock } from '@/utils/timetablePositions'
 import { authService } from '@/services/adminService'
 import { useLiveBusesStore } from '@/stores/liveBuses'
 import { useLanguage } from '@/composables/useLanguage'
@@ -256,7 +257,8 @@ const visibleDepartures = computed(() =>
   onSelectedLine(departures.value.filter(departure => departure.arrivalTime > now.value)).slice(0, 10)
 )
 
-const timetable = computed(() => fullTimetable(schedule.value, directionLabel))
+const today = computed(() => bucharestClock(now.value).date)
+const timetable = computed(() => fullTimetable(schedule.value, directionLabel, today.value))
 const visibleTimetable = computed(() => onSelectedLine(timetable.value))
 
 const starred = computed(() =>
@@ -322,6 +324,9 @@ const refresh = async () => {
   }
 }
 
+// Pagina lăsată deschisă peste noapte cere orarul zilei noi
+watch(today, () => { if (station.value) void refresh() })
+
 const otherStops = computed(() => recentStops.value.filter(stop => stop.id !== stationId.value))
 const openStop = (stop: RecentStop) => { router.push(`/station/${stop.id}`) }
 
@@ -368,7 +373,7 @@ const formatCountdown = (arrivalTime: number): string => {
 }
 
 const formatClock = (timestamp: number): string =>
-  new Date(timestamp).toLocaleTimeString(localeFor(currentLanguage.value), { hour: '2-digit', minute: '2-digit' })
+  new Date(timestamp).toLocaleTimeString(localeFor(currentLanguage.value), { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' })
 
 const goBack = () => {
   router.back()

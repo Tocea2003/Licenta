@@ -309,7 +309,7 @@
             <label class="field field--compact">
               <span class="field-text">
                 <span class="field-label">{{ t('date') }}</span>
-                <input v-model="planDate" type="date" class="field-input" />
+                <input v-model="planDate" type="date" class="field-input" @input="planDatePicked = true" />
               </span>
             </label>
             <label v-if="planMode !== 'leaveNow'" class="field field--compact">
@@ -424,6 +424,7 @@ import { tripRequest, type TripPlace } from '@/composables/tripRequest'
 import { planShortcuts, type Shortcut } from '@/utils/planShortcuts'
 import { normalizeSearch } from '@/utils/searchText'
 import { upcomingDepartures } from '@/utils/stationBoard'
+import { bucharestClock } from '@/utils/timetablePositions'
 import '@/assets/motion.css'
 import { selectedTrip } from '@/components/sidebar/selectedTrip'
 import { useFavorites } from '@/composables/useFavorites'
@@ -620,6 +621,11 @@ const scheduleETAs = computed<Departure[]>(() => {
     .map(departure => ({ ...departure, countdown: Math.floor((departure.arrivalTime - now) / 1000) }))
 })
 
+// Orarul primit e al unei zile: când se schimbă data, tabela deschisă îl cere pe cel nou
+watch(() => bucharestClock(coarseNow.value).date, () => {
+  if (selectedScheduleStation.value) void refreshSchedule(selectedScheduleStation.value)
+})
+
 /** Anulează răspunsul în zbor și golește tabela. */
 const resetSchedule = () => {
   scheduleRequest++
@@ -764,6 +770,7 @@ export interface PlanResult {
   destLon: number
   destName: string
   fromMyLocation?: boolean
+  toMyLocation?: boolean
   walkToStartMinutes?: number
   walkToEndMinutes?: number
   busSegments: {
@@ -779,9 +786,11 @@ export interface PlanResult {
 
 const planOriginQuery   = ref('')
 const planDestQuery     = ref('')
-const planTime          = ref(new Date().toTimeString().substring(0, 5))
+const planTime          = ref(formatWallClock(toWallClock(new Date())))
 const localDay = () => new Date(toWallClock(new Date())).toISOString().slice(0, 10)
 const planDate          = ref(localDay()) // Data selectată (azi implicit)
+/** Cât timp utilizatorul n-a ales o dată, după miezul nopții trecem la ziua nouă. */
+const planDatePicked     = ref(false)
 const planMode           = ref<'leaveNow' | 'departAt' | 'arriveBy'>('leaveNow')
 const planOrigin        = ref<PlanLocation | null>(null)
 const planDest          = ref<PlanLocation | null>(null)
@@ -927,6 +936,9 @@ const pickShortcut = ({ place }: Shortcut) => {
   searchIfComplete()
 }
 
+/** Plecarea de dinainte de apăsare: dacă ai ales alta între timp, locația întârziată n-o înlocuiește. */
+let originWhenAsked: { origin: PlanLocation | null; query: string } | null = null
+
 const useAsOrigin = (lat: number, lon: number) => {
   planOrigin.value = { type: 'address', name: t('myLocation'), lat, lon, mine: true }
   planOriginQuery.value = ''
@@ -935,10 +947,18 @@ const useAsOrigin = (lat: number, lon: number) => {
   searchIfComplete()
 }
 // La cererea ta suprascrie plecarea; pornită singură (permisiune deja dată) doar una goală
-const { locating, problem: locationProblem, locate, locateIfAllowed } = useHomeLocation(
-  useAsOrigin,
+const { locating, problem: locationProblem, locate: requestLocation, locateIfAllowed } = useHomeLocation(
+  (lat, lon) => {
+    const asked = originWhenAsked
+    if (asked && planOrigin.value === asked.origin && planOriginQuery.value === asked.query) useAsOrigin(lat, lon)
+  },
   (lat, lon) => { if (!planOrigin.value && !planOriginQuery.value.trim()) useAsOrigin(lat, lon) }
 )
+const locate = () => {
+  if (locating.value) return
+  originWhenAsked = { origin: planOrigin.value, query: planOriginQuery.value }
+  requestLocation()
+}
 
 // Inversează plecarea cu destinația (și textele căutate)
 const swapEndpoints = () => {
@@ -990,18 +1010,21 @@ const resolveTextQueryToLocation = async (query: string): Promise<Suggestion | n
 }
 
 const ensurePlanLocationsResolved = async (): Promise<boolean> => {
-  if (!planOrigin.value && planOriginQuery.value.trim()) {
-    const originResolved = await resolveTextQueryToLocation(planOriginQuery.value)
-    if (originResolved) {
+  // Cât durează geocodarea, câmpul poate fi golit, schimbat sau inversat: atunci răspunsul nu mai e al lui
+  const originText = planOriginQuery.value
+  if (!planOrigin.value && originText.trim()) {
+    const originResolved = await resolveTextQueryToLocation(originText)
+    if (originResolved && !planOrigin.value && planOriginQuery.value === originText) {
       planOrigin.value = originResolved
       planOriginQuery.value = ''
       originSuggestions.value = []
     }
   }
 
-  if (!planDest.value && planDestQuery.value.trim()) {
-    const destResolved = await resolveTextQueryToLocation(planDestQuery.value)
-    if (destResolved) {
+  const destText = planDestQuery.value
+  if (!planDest.value && destText.trim()) {
+    const destResolved = await resolveTextQueryToLocation(destText)
+    if (destResolved && !planDest.value && planDestQuery.value === destText) {
       planDest.value = destResolved
       planDestQuery.value = ''
       destSuggestions.value = []
@@ -1020,6 +1043,8 @@ const cancelSearch = () => {
 
 /** Cu ambele capete alese, caută fără să mai apeși butonul. */
 const searchIfComplete = () => {
+  // capetele s-au schimbat: căutarea în curs nu mai răspunde la întrebarea de acum
+  cancelSearch()
   const origin = planOrigin.value, dest = planDest.value
   if (!origin || !dest || !props.allStations.length) return
   if (origin.lat === dest.lat && origin.lon === dest.lon) return
@@ -1053,6 +1078,7 @@ const searchRoutes = async () => {
     const origin = planOrigin.value!, dest = planDest.value!
     const now = toWallClock(new Date())
     tickClock()
+    if (!planDatePicked.value) planDate.value = localDay()
     canSaveDestination.value = Boolean(localStorage.getItem('token'))
     const clockTime = planMode.value === 'leaveNow' ? formatWallClock(now) : planTime.value
     // Nu pleci înainte de (departAt) / nu ajungi după (arriveBy) această oră
@@ -1215,6 +1241,7 @@ const searchRoutes = async () => {
                 originLon: origin.lon,
                 originName: origin.name,
                 fromMyLocation: origin.mine,
+                toMyLocation: dest.mine,
                 destLat: dest.lat,
                 destLon: dest.lon,
                 destName: dest.name,
@@ -1257,7 +1284,7 @@ const searchRoutes = async () => {
       if (routeKeys.size >= 6) break
     }
 
-    const results = pickResults(candidates)
+    const results = pickResults(candidates, { latest: mode === 'arriveBy' })
     if (superseded()) return
     planResults.value = results
     if (!results.length && serverFailed) {

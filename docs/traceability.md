@@ -4,7 +4,7 @@ Leagă fiecare cerință din [requirements.md](requirements.md) de decizia de ar
 componenta/fișierul care o implementează, de testele care o verifică și de starea ei reală. Scopul
 este și să arate **onest** unde nu există test sau unde dovada e slabă.
 
-Starea descrisă: `main` la 2026-12-22.
+Starea descrisă: `main` la 2026-12-22, plus etapa 4C (2026-12-23).
 
 Legendă coloana „Teste”: `Clasă.Metodă` = test xUnit (`TursibBackend.Tests`, `Tursib.Transit.Tests`,
 `TursibIngestion.Tests`); fișiere `*.test.ts` = Vitest (`TursibFrontend/Frontend/src`). „—” = niciun test
@@ -39,6 +39,7 @@ automat. Scenariile de calitate (`QS-nn`) sunt în [architecture/quality-scenari
 | REQ-F-23 i18n, PWA, mod întunecat | — | `composables/useLanguage.ts`, `useDarkMode.ts`, `public/sw.js`, `vite.config.ts` | — (type-check: chei duplicate sparg `vue-tsc`) | implementat | Niciun test pentru dicționar/PWA |
 | REQ-F-24 Adaptor Thoreb | 005 | — (nu există cod, intenționat) | — | planificat | Condiționat de acordul Tursib/Thoreb |
 | REQ-F-25 Mobil (Capacitor) | — | `capacitor.config.ts`, `android/`, `ios/` | — | parțial | Fără demo pe dispozitiv |
+| REQ-F-26 Control live prin MQTT | 013 | `Tursib.Transit/Control/` (`LiveHoldingAdvisor`, `HoldAdviceBook`, `HoldCommandExecutor`), `SimulationEngine.RequestHold`; `Tursib.Contracts/HoldCommand.cs`; `Services/Control/` (`ControlCoordinator`, `ControlMqttGateway`, `ControlState`), `Controllers/ControlController.cs`; `BusSimulator/CommandListener.cs`; `components/dispatch/ControlAdviceList.vue` | `HoldCommandExecutorTests`, `LiveHoldingAdvisorTests`, `HoldAdviceBookTests`, `HoldingPolicyFactoryTests`, `HoldCommandContractTests`, `ClosedControlLoopTests`, `ControlMqttGatewayTests`, `ControlOverMqttTests`, `ControlPipelineTests`, `ControlDisabledTests`, `ControlAdviceList.test.ts`, `dispatchLive.test.ts`, `AdminDispatcher.live.test.ts` | implementat | Rularea pe lanțul real (Mosquitto, Redpanda, simulator ca proces) e manuală; efectul asupra neregularității nemăsurat; MQTT neautentificat (REQ-N-11) |
 
 ## 2. Cerințe nefuncționale
 
@@ -85,6 +86,7 @@ automat. Scenariile de calitate (`QS-nn`) sunt în [architecture/quality-scenari
 | 010 | Holding și experimente | REQ-F-21; REQ-N-13 |
 | 011 | Observabilitate | REQ-N-18 |
 | 012 | Încărcare și toleranță la defecte | REQ-N-06, N-07, N-22 |
+| 013 | Control live prin MQTT | REQ-F-26; REQ-N-16 |
 
 Cerințe **fără ADR**: REQ-F-02, F-03, F-05…F-09, F-23, F-25, REQ-N-08, N-09, N-12, N-23.
 Majoritatea sunt moștenite din lucrarea de licență. Securizarea MQTT (REQ-N-11) apare doar ca datorie în ADR-001.

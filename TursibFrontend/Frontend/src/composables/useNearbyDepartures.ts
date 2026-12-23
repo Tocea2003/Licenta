@@ -7,12 +7,12 @@ import {
   liveDepartures,
   mergeDepartures,
   scheduledDepartures,
-  sibiuMinutes,
   type Departure,
   type LineMeta,
   type NearbyStop,
   type StopPrediction,
 } from '@/utils/nearby'
+import { bucharestClock } from '@/utils/timetablePositions'
 
 export const NEARBY_REFRESH_MS = 20_000
 
@@ -31,15 +31,19 @@ export function useNearbyDepartures(
   const schedules = shallowReactive(new Map<number, StationScheduleEntry[]>())
   const failed = reactive(new Set<number>())
   const loading = new Set<number>()
+  /** ziua (în Sibiu) în care a venit fiecare orar: după miezul nopții îl cerem din nou */
+  const loadedOn = new Map<number, string>()
   const predictions = shallowReactive(new Map<number, StopPrediction[]>())
   const now = ref(Date.now())
 
   async function load(stopId: number) {
-    if (schedules.has(stopId) || loading.has(stopId)) return
+    const today = bucharestClock(Date.now()).date
+    if (loadedOn.get(stopId) === today || loading.has(stopId)) return
     loading.add(stopId)
     failed.delete(stopId)
     try {
       schedules.set(stopId, expectList(await withTimeout(apiService.getStationSchedule(stopId))))
+      loadedOn.set(stopId, today)
     } catch {
       failed.add(stopId)
     } finally {
@@ -70,24 +74,31 @@ export function useNearbyDepartures(
   watch(
     () => stops.value.map(stop => stop.station.id).join(','),
     () => {
-      for (const { station } of stops.value) if (!failed.has(station.id)) void load(station.id)
+      loadStops()
       if (polling.running.value) void polling.refresh()
     },
     { immediate: true },
   )
 
+  /** Cere orarele care lipsesc sau sunt de ieri (cele eșuate așteaptă reîncercarea). */
+  function loadStops() {
+    for (const { station } of stops.value) if (!failed.has(station.id)) void load(station.id)
+  }
+
   // Numărătoarea inversă avansează și între două cereri
-  const clock = setInterval(() => { now.value = Date.now() }, 5000)
+  const clock = setInterval(() => {
+    now.value = Date.now()
+    loadStops()
+  }, 5000)
   onBeforeUnmount(() => clearInterval(clock))
 
   const rows = computed<NearbyRow[]>(() => {
-    const nowMinutes = sibiuMinutes(now.value)
     const only = onlyRouteIds.value
     return stops.value.map(stop => {
       const id = stop.station.id
       const schedule = schedules.get(id)
       const live = liveDepartures(id, liveStore.buses, predictions.get(id) ?? [], meta.value, Math.max(now.value, liveStore.latestPositionAt ?? 0))
-      const scheduled = schedule ? scheduledDepartures(schedule, nowMinutes, meta.value) : []
+      const scheduled = schedule ? scheduledDepartures(schedule, now.value, meta.value) : []
       const keep = (departure: Departure) => !only || only.has(departure.routeId)
       return {
         ...stop,

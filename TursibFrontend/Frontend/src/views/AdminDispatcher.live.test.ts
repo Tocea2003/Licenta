@@ -5,7 +5,7 @@ import { fakeHub } from '@/test-utils/fakeSignalR'
 vi.mock('@microsoft/signalr', async () => (await import('@/test-utils/fakeSignalR')).signalRModule)
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/services/dispatchService', () => ({
-  dispatchService: { getRoutes: vi.fn(), getTrajectories: vi.fn(), getHeadways: vi.fn(), getBunchingEvents: vi.fn() },
+  dispatchService: { getRoutes: vi.fn(), getTrajectories: vi.fn(), getHeadways: vi.fn(), getBunchingEvents: vi.fn(), getControlAdvice: vi.fn() },
 }))
 
 import AdminDispatcher from '@/views/AdminDispatcher.vue'
@@ -53,6 +53,7 @@ describe('AdminDispatcher live updates', () => {
     vi.mocked(dispatchService.getTrajectories).mockImplementation(async (id) => trajectories(id))
     vi.mocked(dispatchService.getHeadways).mockResolvedValue({ state: 'missing' })
     vi.mocked(dispatchService.getBunchingEvents).mockResolvedValue({ state: 'ok', data: [] })
+    vi.mocked(dispatchService.getControlAdvice).mockResolvedValue({ state: 'ok', data: { enabled: true, policy: 'threshold', advice: [] } })
   })
   afterEach(() => {
     w?.unmount()
@@ -113,6 +114,26 @@ describe('AdminDispatcher live updates', () => {
     await flushPromises()
     expect(events()).toHaveLength(1)
     expect(view.find('.ev-item.open').exists()).toBe(false)
+  })
+
+  it('shows a holding advice when sent and updates it when applied', async () => {
+    const view = await mountView()
+    const advice = (extra: Record<string, unknown> = {}) => ({
+      id: 'a1', routeId: 1, directionId: 0, vehicleId: 'bus-1', tripId: 't', stopId: 2, stopName: 'Gara', holdSec: 45,
+      forwardHeadwaySec: 90, scheduledHeadwaySec: 300, policy: 'threshold', issuedAt: 100, expiresAt: 280,
+      state: 'sent', stateAt: 100, ...extra,
+    })
+    fakeHub.last.receive('control', advice())
+    await flushPromises()
+    expect(view.findAll('.advice-item')).toHaveLength(1)
+    expect(view.find('.advice-item').classes()).toContain('sent')
+    expect(view.find('.advice-action').text()).toContain('45')
+
+    fakeHub.last.receive('control', advice({ state: 'applied', stateAt: 130 }))
+    fakeHub.last.receive('control', advice()) // un „trimis” întârziat nu o dă înapoi
+    await flushPromises()
+    expect(view.findAll('.advice-item')).toHaveLength(1)
+    expect(view.find('.advice-item').classes()).toContain('applied')
   })
 
   it('moves vehicles between polls and forgets live data on a route change', async () => {

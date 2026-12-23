@@ -4,10 +4,11 @@ import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 const api = vi.hoisted(() => ({ getStation: vi.fn(), getStationRoutes: vi.fn(), getStationSchedule: vi.fn() }))
 const live = vi.hoisted(() => ({ buses: [] as unknown[], subscribe: vi.fn(), unsubscribe: vi.fn() }))
 const getMyTickets = vi.hoisted(() => vi.fn())
+const purchase = vi.hoisted(() => vi.fn())
 
 vi.mock('@/services/apiService', () => ({ default: api }))
 vi.mock('@/stores/liveBuses', () => ({ useLiveBusesStore: () => live }))
-vi.mock('@/services/ticketsService', () => ({ default: { getMyTickets } }))
+vi.mock('@/services/ticketsService', () => ({ default: { getMyTickets, purchase } }))
 vi.mock('vue-router', async importOriginal => ({
   ...(await importOriginal<typeof import('vue-router')>()),
   useRoute: () => ({ params: { id: '5' }, query: {} }),
@@ -16,6 +17,8 @@ vi.mock('vue-router', async importOriginal => ({
 
 import StationDetailsView from '@/views/StationDetailsView.vue'
 import TicketsView from '@/views/TicketsView.vue'
+import TicketCheckoutView from '@/views/TicketCheckoutView.vue'
+import CardInputForm from '@/components/CardInputForm.vue'
 import { useLanguage } from '@/composables/useLanguage'
 
 const global = { stubs: { RouterLink: RouterLinkStub } }
@@ -35,7 +38,7 @@ const entry = (departureTime: string, routeId: number, direction: string) => ({
 describe('station board', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 23, 20, 50, 0))
+    vi.setSystemTime(new Date('2026-12-23T20:50:00+02:00'))
     api.getStation.mockResolvedValue({ id: 5, name: 'Piața Cibin', latitude: 45.8, longitude: 24.15 })
     api.getStationRoutes.mockResolvedValue([{ id: 1, routeNumber: '1', name: 'Linia 1', color: '#d2283e' }])
     api.getStationSchedule.mockResolvedValue([entry('21:04:00', 1, 'Hornbach'), entry('21:10:00', 2, 'Gară'), entry('06:00:00', 2, 'Gară')])
@@ -95,5 +98,27 @@ describe('tickets page', () => {
     await wrapper.get('input[value="weekly"]').setValue()
     expect(payLink()).toEqual({ path: '/tickets/checkout', query: { type: 'weekly' } })
     expect(wrapper.text()).toContain('24,00 lei')
+  })
+})
+
+describe('checkout', () => {
+  it('announces the approved payment without the ticking countdown', async () => {
+    purchase.mockResolvedValue({
+      id: 2, ticketType: 'single', priceRon: 3.5, status: 'active', qrToken: '0123456789abcdef',
+      purchasedAt: new Date().toISOString(), validFrom: new Date().toISOString(),
+      validUntil: new Date(Date.now() + 3_600_000).toISOString()
+    })
+    const wrapper = mount(TicketCheckoutView, { global })
+    await wrapper.findAll('button').find(b => b.classes('btn-primary'))!.trigger('click')
+    wrapper.getComponent(CardInputForm).vm.$emit('update', { data: {}, valid: true })
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.classes('btn-primary'))!.trigger('click')
+    await flushPromises()
+
+    const announced = wrapper.findAll('[role="status"]').find(node => node.text().includes(t('paymentApproved')))!
+    expect(announced.exists()).toBe(true)
+    expect(announced.find('.active-ticket').exists()).toBe(false)
+    expect(announced.find('.summary').exists()).toBe(false)
+    wrapper.unmount()
   })
 })

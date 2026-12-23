@@ -2,6 +2,7 @@ using TursibBackend.Data;
 using TursibBackend.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Tursib.Transit.Gtfs;
 using RouteModel = TursibBackend.Models.Route;
 
 namespace TursibBackend.Services
@@ -16,6 +17,7 @@ namespace TursibBackend.Services
         private readonly IMemoryCache _cache;
         private readonly ILogger<RouteCalculatorService> _logger;
         private readonly ReferenceDataCache? _referenceCache;
+        private readonly ServiceClock _clock;
         private const double WALKING_SPEED_KM_PER_HOUR = 5.0; // Viteza medie de mers pe jos
         private const double MAX_WALKING_DISTANCE_KM = 0.5; // Distanța maximă pentru walking (500m)
         private const int TRANSFER_PENALTY_MINUTES = 5; // Penalitate pentru fiecare transfer
@@ -24,11 +26,14 @@ namespace TursibBackend.Services
         private const int MIN_TRANSFER_SECONDS = 60; // Timp minim de transfer între două vehicule la aceeași stație
         private const int MAX_SCHEDULE_SEARCH_SECONDS = 12 * 3600; // Cât în viitor căutăm o cursă (12h)
         private const int MAX_SCHEDULE_ALTERNATIVES = 5; // Câte plecări reale enumerăm (gen Google)
+        private const int SECONDS_PER_DAY = 24 * 3600;
+        private const int MAX_WAIT_EN_ROUTE_SEC = 2 * 3600; // Peste atât, așteptarea pe drum nu e o variantă utilă
 
         private record GraphCacheEntry(TransportGraph Graph, List<RouteModel> AllRoutes, List<Station> AllStations);
 
-        public RouteCalculatorService(ApplicationDbContext context, IMemoryCache cache, ILogger<RouteCalculatorService> logger, ReferenceDataCache? referenceCache = null)
+        public RouteCalculatorService(ApplicationDbContext context, IMemoryCache cache, ILogger<RouteCalculatorService> logger, ReferenceDataCache? referenceCache = null, ServiceClock? clock = null)
         {
+            _clock = clock ?? ServiceClock.Bucharest();
             _referenceCache = referenceCache;
             _context = context;
             _cache = cache;
@@ -62,6 +67,17 @@ namespace TursibBackend.Services
             return entry;
         }
 
+        /// <summary>Ora de pe ceas în Sibiu; serverul poate rula în UTC (ex. Render).</summary>
+        private DateTime LocalNow() => TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, _clock.TimeZone).DateTime;
+
+        /// <summary>
+        /// Orele din orar sunt ora de pe ceas. O oră trimisă cu fus orar ("Z" sau "+02:00") e convertită.
+        /// </summary>
+        private DateTime? ToLocal(DateTime? value) =>
+            value is { Kind: not DateTimeKind.Unspecified } instant
+                ? TimeZoneInfo.ConvertTimeFromUtc(instant.ToUniversalTime(), _clock.TimeZone)
+                : value;
+
         #region Public API Methods
 
         /// <summary>
@@ -88,9 +104,11 @@ namespace TursibBackend.Services
             DateTime? arrivalTime = null)
         {
             var alternativeRoutes = new List<CalculatedRoute>();
+            departureTime = ToLocal(departureTime);
+            arrivalTime = ToLocal(arrivalTime);
 
             // Determină data efectivă pentru filtrarea pe ziua săptămânii
-            var effectiveDate = arrivalTime ?? departureTime ?? DateTime.Now;
+            var effectiveDate = arrivalTime ?? departureTime ?? LocalNow();
 
             // ── PLANIFICATOR PE ORAR REAL (time-dependent Dijkstra peste StopTimes) ──
             // Folosește orele reale de plecare/sosire ale curselor, ca Google Maps.
@@ -207,7 +225,7 @@ namespace TursibBackend.Services
                 else if (departureTime.HasValue)
                     effectiveDeparture = departureTime.Value;
                 else
-                    effectiveDeparture = DateTime.Now;
+                    effectiveDeparture = LocalNow();
 
                 StampSegmentTimes(route, effectiveDeparture);
             }
@@ -781,19 +799,31 @@ namespace TursibBackend.Services
 
         private async Task<ScheduleIndex?> BuildScheduleIndexAsync(DateTime targetDate)
         {
-            var activeServiceIds = await GetActiveServiceIdsAsync(targetDate);
-            if (activeServiceIds.Count == 0)
+            // Toate secundele indexului se numără de la începutul zilei cerute. Intră și cursele de
+            // ieri (negative până la miezul nopții) și cele de mâine (peste 86 400).
+            var date = DateOnly.FromDateTime(targetDate);
+            var days = new List<(int Offset, int ShiftSec, HashSet<string> Services)>();
+            for (var offset = -1; offset <= 1; offset++)
+            {
+                var day = date.AddDays(offset);
+                var shift = (int)(_clock.DayStart(day) - _clock.DayStart(date)).TotalSeconds;
+                days.Add((offset, shift, await Gtfs.ServiceCalendarQuery.ActiveServiceIdsAsync(_context, day)));
+            }
+
+            var serviceIds = days.SelectMany(d => d.Services).Distinct().ToList();
+            if (serviceIds.Count == 0)
                 return null;
 
             // Toate opririle curselor active, în ordinea (TripId, StopSequence)
             var rows = await (
                 from t in _context.Trips.AsNoTracking()
                 join st in _context.StopTimes.AsNoTracking() on t.TripId equals st.TripId
-                where t.ServiceId != null && activeServiceIds.Contains(t.ServiceId)
+                where t.ServiceId != null && serviceIds.Contains(t.ServiceId)
                 orderby t.TripId, st.StopSequence
                 select new
                 {
                     t.TripId,
+                    t.ServiceId,
                     t.RouteId,
                     DirectionId = t.DirectionId ?? 0,
                     st.StopId,
@@ -802,26 +832,36 @@ namespace TursibBackend.Services
                 }).ToListAsync();
 
             var trips = new List<ScheduleTrip>();
-            var tripIndexByTripId = new Dictionary<string, int>();
-
-            foreach (var row in rows)
+            foreach (var group in rows.GroupBy(r => r.TripId))
             {
-                if (!tripIndexByTripId.TryGetValue(row.TripId, out var idx))
+                var stops = new List<ScheduleStop>();
+                foreach (var row in group)
                 {
-                    idx = trips.Count;
-                    tripIndexByTripId[row.TripId] = idx;
+                    var arrSec = ParseGtfsTime(row.ArrivalTime);
+                    var depSec = ParseGtfsTime(row.DepartureTime);
+                    if (arrSec < 0 || depSec < 0) continue;
+
+                    stops.Add(new ScheduleStop(row.StopId, arrSec, depSec));
+                }
+                if (stops.Count == 0) continue;
+
+                var first = group.First();
+                foreach (var (offset, shift, services) in days)
+                {
+                    if (!services.Contains(first.ServiceId!)) continue;
+                    // Din zilele vecine doar ce poate intra în fereastra de căutare
+                    if (offset < 0 && stops[^1].ArrSec < SECONDS_PER_DAY - MAX_SCHEDULE_SEARCH_SECONDS) continue;
+                    if (offset > 0 && stops[0].DepSec > MAX_SCHEDULE_SEARCH_SECONDS) continue;
+
                     trips.Add(new ScheduleTrip
                     {
-                        RouteId = row.RouteId,
-                        DirectionId = row.DirectionId
+                        RouteId = first.RouteId,
+                        DirectionId = first.DirectionId,
+                        Stops = shift == 0
+                            ? stops
+                            : stops.ConvertAll(s => new ScheduleStop(s.StopId, s.ArrSec + shift, s.DepSec + shift))
                     });
                 }
-
-                var arrSec = ParseGtfsTime(row.ArrivalTime);
-                var depSec = ParseGtfsTime(row.DepartureTime);
-                if (arrSec < 0 || depSec < 0) continue;
-
-                trips[idx].Stops.Add(new ScheduleStop(row.StopId, arrSec, depSec));
             }
 
             if (trips.Count == 0)
@@ -931,7 +971,7 @@ namespace TursibBackend.Services
                 {
                     foreach (var leg in Legs)
                         if (!leg.IsWalk) return leg.DepSec;
-                    return -1;
+                    return int.MinValue;
                 }
             }
         }
@@ -951,25 +991,24 @@ namespace TursibBackend.Services
             if (!index.Stations.ContainsKey(startStationId) || !index.Stations.ContainsKey(endStationId))
                 return new List<CalculatedRoute>();
 
-            var baseDate = effectiveDate.Date;
+            var date = DateOnly.FromDateTime(effectiveDate);
             List<Journey> journeys;
 
             if (arrivalTime.HasValue)
             {
-                var arriveBySec = (int)(arrivalTime.Value - arrivalTime.Value.Date).TotalSeconds;
+                var arriveBySec = _clock.ServiceSec(date, arrivalTime.Value);
                 journeys = EnumerateArriveBy(index, startStationId, endStationId, arriveBySec);
             }
             else
             {
-                var departReq = departureTime ?? DateTime.Now;
-                var departSec = (int)(departReq - departReq.Date).TotalSeconds;
+                var departSec = _clock.ServiceSec(date, departureTime ?? LocalNow());
                 journeys = EnumerateDepartAt(index, startStationId, endStationId, departSec, MAX_SCHEDULE_ALTERNATIVES);
             }
 
             var result = new List<CalculatedRoute>();
             foreach (var journey in journeys)
             {
-                var route = ConvertJourney(journey, index, baseDate);
+                var route = ConvertJourney(journey, index, date);
                 result.Add(route);
             }
 
@@ -991,50 +1030,108 @@ namespace TursibBackend.Services
         /// la cursa următoare și se reia, până la maxResults opțiuni distincte.
         /// </summary>
         private List<Journey> EnumerateDepartAt(
-            ScheduleIndex index, int start, int end, int fromSec, int maxResults)
+            ScheduleIndex index, int start, int end, int fromSec, int maxResults, int arriveBySec = int.MaxValue)
         {
             var journeys = new List<Journey>();
             var seen = new HashSet<string>();
             var cursor = fromSec;
             var limit = fromSec + MAX_SCHEDULE_SEARCH_SECONDS;
+            Journey? onlyWithLongWait = null;
 
-            for (int guard = 0; guard < maxResults * 6 && journeys.Count < maxResults; guard++)
+            while (true)
             {
                 var journey = ComputeEarliestArrival(index, start, end, cursor);
-                if (journey == null) break;
+                // Sosirea cea mai devreme crește odată cu plecarea: după prima întârziere nu mai e nimic
+                if (journey == null || journey.ArriveSec > arriveBySec) break;
 
                 var firstBoard = journey.FirstBoardSec;
-                var signature = JourneySignature(journey);
-                if (seen.Add(signature))
-                    journeys.Add(journey);
+                // Aceeași sosire sau mai devreme, plecând mai târziu: variantele de dinainte sunt inutile
+                var dominatesPrevious = journeys.Count > 0 && journey.ArriveSec <= journeys[^1].ArriveSec
+                    && firstBoard > journeys[^1].FirstBoardSec;
 
-                if (firstBoard < 0) break;              // doar mers pe jos: nu există "următoarea cursă"
+                if (!dominatesPrevious)
+                {
+                    if (journeys.Count >= maxResults) break;
+                    // Orarul zilei următoare contează doar în fereastra de căutare
+                    if (firstBoard > SECONDS_PER_DAY && firstBoard > limit) break;
+                }
+
+                if (seen.Add(JourneySignature(journey)))
+                {
+                    // Ex. urci seara și aștepți până dimineață prima legătură
+                    if (LongestWaitSec(journey) > MAX_WAIT_EN_ROUTE_SEC)
+                    {
+                        onlyWithLongWait ??= journey;
+                    }
+                    else
+                    {
+                        while (journeys.Count > 0 && journey.ArriveSec <= journeys[^1].ArriveSec
+                            && firstBoard > journeys[^1].FirstBoardSec)
+                            journeys.RemoveAt(journeys.Count - 1);
+                        journeys.Add(journey);
+                    }
+                }
+
+                if (firstBoard == int.MinValue) break; // doar mers pe jos: nu există "următoarea cursă"
                 if (firstBoard >= limit) break;
                 cursor = firstBoard + 1;                 // forțează cursa următoare
             }
 
+            // Dacă singura legătură cere o așteptare lungă, o arătăm totuși
+            if (journeys.Count == 0 && onlyWithLongWait != null)
+                journeys.Add(onlyWithLongWait);
+
             return journeys;
+        }
+
+        private static int LongestWaitSec(Journey journey)
+        {
+            var longest = 0;
+            for (var i = 1; i < journey.Legs.Count; i++)
+                longest = Math.Max(longest, journey.Legs[i].DepSec - journey.Legs[i - 1].ArrSec);
+            return longest;
         }
 
         /// <summary>
         /// Pentru "arriveBy": enumeră călătoriile dintr-o fereastră înainte de ora
-        /// cerută, păstrează doar cele ce sosesc la timp și le alege pe cele cu
-        /// plecarea cea mai târzie (minim de așteptare), sortate după sosire.
+        /// cerută, lărgită până găsim destule, și le alege pe cele cu plecarea cea
+        /// mai târzie (minim de așteptare), sortate după sosire.
         /// </summary>
         private List<Journey> EnumerateArriveBy(
             ScheduleIndex index, int start, int end, int arriveBySec)
         {
-            var windowStart = Math.Max(0, arriveBySec - MAX_SCHEDULE_SEARCH_SECONDS);
-            var candidates = EnumerateDepartAt(index, start, end, windowStart, MAX_SCHEDULE_ALTERNATIVES * 6);
+            var feasible = new List<Journey>();
+            foreach (var window in new[] { 3600, 3 * 3600, MAX_SCHEDULE_SEARCH_SECONDS })
+            {
+                feasible = EnumerateDepartAt(index, start, end, arriveBySec - window, int.MaxValue, arriveBySec);
+                if (feasible.Count >= MAX_SCHEDULE_ALTERNATIVES) break;
+            }
 
-            var feasible = candidates
-                .Where(j => j.ArriveSec <= arriveBySec)
+            return feasible
+                .Select(j => j.Legs.All(l => l.IsWalk) ? ShiftToArriveAt(j, arriveBySec) : j)
                 .OrderByDescending(j => j.DepartSec)
                 .Take(MAX_SCHEDULE_ALTERNATIVES)
                 .OrderBy(j => j.ArriveSec)
                 .ToList();
+        }
 
-            return feasible;
+        /// <summary>Doar mers pe jos: poți pleca oricând, deci cât mai târziu.</summary>
+        private static Journey ShiftToArriveAt(Journey journey, int arriveBySec)
+        {
+            var shift = arriveBySec - journey.ArriveSec;
+            return new Journey
+            {
+                Legs = journey.Legs.ConvertAll(l => new JourneyLeg
+                {
+                    IsWalk = true,
+                    FromStationId = l.FromStationId,
+                    ToStationId = l.ToStationId,
+                    DepSec = l.DepSec + shift,
+                    ArrSec = l.ArrSec + shift,
+                    StationCount = l.StationCount,
+                    DistKm = l.DistKm
+                })
+            };
         }
 
         /// <summary>
@@ -1172,7 +1269,7 @@ namespace TursibBackend.Services
         }
 
         /// <summary>Transformă o Journey internă în CalculatedRoute (forma consumată de frontend).</summary>
-        private CalculatedRoute ConvertJourney(Journey journey, ScheduleIndex index, DateTime baseDate)
+        private CalculatedRoute ConvertJourney(Journey journey, ScheduleIndex index, DateOnly date)
         {
             var segments = new List<RouteSegment>();
 
@@ -1191,8 +1288,8 @@ namespace TursibBackend.Services
                         EndStation = toStation,
                         Duration = durationMin,
                         Distance = leg.DistKm,
-                        StartTime = baseDate.AddSeconds(leg.DepSec),
-                        EndTime = baseDate.AddSeconds(leg.ArrSec)
+                        StartTime = _clock.WallClock(date, leg.DepSec),
+                        EndTime = _clock.WallClock(date, leg.ArrSec)
                     });
                 }
                 else
@@ -1209,8 +1306,8 @@ namespace TursibBackend.Services
                         EndStation = toStation,
                         Duration = durationMin,
                         StationCount = leg.StationCount,
-                        StartTime = baseDate.AddSeconds(leg.DepSec),
-                        EndTime = baseDate.AddSeconds(leg.ArrSec)
+                        StartTime = _clock.WallClock(date, leg.DepSec),
+                        EndTime = _clock.WallClock(date, leg.ArrSec)
                     });
                 }
             }
@@ -1221,8 +1318,8 @@ namespace TursibBackend.Services
                 RouteType = busCount <= 1 ? "direct" : "transfer",
                 TotalDuration = (int)Math.Ceiling((journey.ArriveSec - journey.DepartSec) / 60.0),
                 Segments = segments,
-                DepartureTime = baseDate.AddSeconds(journey.DepartSec),
-                ArrivalTime = baseDate.AddSeconds(journey.ArriveSec)
+                DepartureTime = _clock.WallClock(date, journey.DepartSec),
+                ArrivalTime = _clock.WallClock(date, journey.ArriveSec)
             };
         }
 

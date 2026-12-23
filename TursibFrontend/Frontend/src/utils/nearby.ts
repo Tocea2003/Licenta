@@ -4,6 +4,7 @@ import type { BusLocation } from '@/types/bus'
 import { haversineKm, type GeoPoint } from '@/utils/geo'
 import { isStaleBus, timestampToMs } from '@/utils/liveBuses'
 import { DELAYED_AFTER_SECONDS } from '@/utils/mapStatus'
+import { bucharestClock, serviceDayStartMs } from '@/utils/timetablePositions'
 
 export const NEARBY_RADIUS_M = 400
 export const NEARBY_MIN_STOPS = 3
@@ -48,19 +49,6 @@ export function formatDistance(distanceM: number, locale: string): string {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(distanceM / 1000)} km`
 }
 
-const sibiuClock = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Bucharest',
-  hourCycle: 'h23',
-  hour: '2-digit',
-  minute: '2-digit',
-})
-
-/** Minute de la miezul nopții în Sibiu (orarul GTFS e în ora locală, nu în cea a dispozitivului). */
-export function sibiuMinutes(now: number): number {
-  const [hours, minutes] = sibiuClock.format(new Date(now)).split(':')
-  return Number(hours) * 60 + Number(minutes)
-}
-
 /** „HH:MM(:SS)” → minute; GTFS permite ore ≥ 24 pentru cursele de după miezul nopții. */
 export function parseGtfsMinutes(time: string): number | null {
   const match = /^(\d{1,2}):(\d{2})/.exec(time.trim())
@@ -94,20 +82,19 @@ const FALLBACK_COLOR = '#5f6672'
 /** Următoarea plecare din orar pentru fiecare linie, în fereastra dată. */
 export function scheduledDepartures(
   schedule: readonly StationScheduleEntry[],
-  nowMinutes: number,
+  now: number,
   meta: LineMeta,
   windowMin = DEPARTURE_WINDOW_MIN,
 ): Departure[] {
+  const today = bucharestClock(now).date
+  const currentMinute = Math.floor(now / 60_000) * 60_000
   const next = new Map<number, Departure>()
   for (const entry of schedule) {
-    const at = parseGtfsMinutes(entry.departureTime)
-    if (at === null) continue
-    // azi, coada de ieri de după miezul nopții (ore ≥ 24) sau primele curse de mâine
-    const waits = [at - nowMinutes, at - nowMinutes - 1440, at - nowMinutes + 1440].filter(
-      wait => wait >= 0 && wait <= windowMin,
-    )
-    if (waits.length === 0) continue
-    const inMinutes = Math.min(...waits)
+    const minutes = parseGtfsMinutes(entry.departureTime)
+    if (minutes === null) continue
+    const at = serviceDayStartMs(entry.serviceDate ?? today) + minutes * 60_000
+    const inMinutes = Math.round((at - currentMinute) / 60_000)
+    if (inMinutes < 0 || inMinutes > windowMin) continue
     const current = next.get(entry.routeId)
     if (current && current.inMinutes <= inMinutes) continue
     next.set(entry.routeId, {
@@ -115,7 +102,7 @@ export function scheduledDepartures(
       routeNumber: entry.routeNumber,
       color: entry.routeColor || meta.routeColors[entry.routeId] || FALLBACK_COLOR,
       inMinutes,
-      clock: formatClockMinutes(at),
+      clock: formatClockMinutes(bucharestClock(at).sec / 60),
       live: false,
     })
   }

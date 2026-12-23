@@ -43,6 +43,8 @@ export interface StationScheduleEntry {
   directionId: number
   arrivalTime: string
   departureTime: string
+  /** Ziua de serviciu („yyyy-MM-dd”) de la care se numără orele; ele pot trece de 24:00. */
+  serviceDate?: string
 }
 
 export interface Bus {

@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addAdvice,
   addEpisode,
   addVehicles,
+  mergeAdvice,
   mergeEpisodes,
+  normalizeAdvice,
   mergeTrajectories,
   normalizeEpisode,
   normalizeTwinVehicles,
 } from '@/utils/dispatchLive'
-import type { BunchingEvent, RouteTrajectories, TwinVehicle } from '@/types/dispatch'
+import type { BunchingEvent, HoldAdvice, RouteTrajectories, TwinVehicle } from '@/types/dispatch'
 
 const ep = (id: string, extra: Partial<BunchingEvent> = {}): BunchingEvent => ({
   id, routeId: 1, directionId: 0, leaderVehicleId: 'A', followerVehicleId: 'B',
@@ -103,5 +106,40 @@ describe('mergeTrajectories', () => {
     expect(newRun).toEqual({ vehicleId: 'A', tripId: 't2', points: [{ unixTime: 110, distanceAlongM: 5 }] })
     const corrected = mergeTrajectories(base([known]), live(vehicle({ tripId: 't2' }), 1), 1).vehicles[0]
     expect(corrected?.points).toHaveLength(2)
+  })
+})
+
+describe('holding advice (stage 4C)', () => {
+  const advice = (extra: Partial<HoldAdvice> = {}): HoldAdvice => ({
+    id: 'a1', routeId: 1, directionId: 0, vehicleId: 'bus', tripId: 't', stopId: 2, stopName: 'S', holdSec: 40,
+    forwardHeadwaySec: 60, scheduledHeadwaySec: 300, policy: 'threshold', issuedAt: 100, expiresAt: 280,
+    state: 'sent', stateAt: 100, reason: null, ...extra,
+  })
+
+  it('normalizes a message (null reason omitted) and rejects junk', () => {
+    const { reason: _omitted, ...wire } = advice()
+    expect(normalizeAdvice(wire)).toEqual(advice())
+    expect(normalizeAdvice({ ...wire, state: 'maybe' })).toBeNull()
+    expect(normalizeAdvice({ state: 'sent' })).toBeNull()
+    expect(normalizeAdvice(null)).toBeNull()
+  })
+
+  it('never takes a finished advice back to sent; a timeout can still turn into applied', () => {
+    const applied = addAdvice(new Map(), advice({ state: 'applied' }), 1)
+    expect(addAdvice(applied, advice(), 2).get('a1')?.data.state).toBe('applied')
+
+    const expired = addAdvice(new Map(), advice({ state: 'expired', reason: 'timeout' }), 1)
+    expect(addAdvice(expired, advice({ state: 'applied' }), 2).get('a1')?.data.state).toBe('applied')
+  })
+
+  it('merges live messages over the REST answer, newest first, without duplicates', () => {
+    const base = [advice(), advice({ id: 'a0', issuedAt: 50, state: 'applied' })]
+    let live = addAdvice(new Map(), advice({ state: 'applied' }), 3)
+    live = addAdvice(live, advice({ id: 'a2', issuedAt: 200 }), 3)
+    live = addAdvice(live, advice({ id: 'old', issuedAt: 10 }), 1) // older than the REST answer and unknown to it
+
+    const merged = mergeAdvice(base, live, 2)
+
+    expect(merged.map((a) => [a.id, a.state])).toEqual([['a2', 'sent'], ['a1', 'applied'], ['a0', 'applied']])
   })
 })

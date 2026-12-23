@@ -4,6 +4,8 @@
 // Orele sunt „ora de pe ceas”, ca în GTFS: le ținem ca milisecunde UTC construite din
 // componentele textului (fără fus orar), fiindcă serverul nu trimite un offset consecvent.
 
+import { bucharestClock } from '@/utils/timetablePositions'
+
 const MINUTE = 60_000
 
 /**
@@ -50,8 +52,11 @@ export interface Itinerary {
   legs: TripLeg[]
 }
 
-export const toWallClock = (date: Date): number =>
-  Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds())
+/** Ora de pe ceas în Sibiu (orarul e în ora locală, oricare ar fi fusul dispozitivului). */
+export const toWallClock = (instant: Date): number => {
+  const { date, sec } = bucharestClock(instant.getTime())
+  return Date.parse(`${date}T00:00:00Z`) + sec * 1000
+}
 
 /** „2026-12-23T20:56:00+02:00” → ora de pe ceas; offsetul e ignorat intenționat. */
 export function parseWallClock(value?: string | null): number | null {
@@ -185,7 +190,8 @@ const pairOf = (trip: RankableTrip) => `${trip.boardingStation.id}-${trip.alight
  */
 export function pickResults<T extends RankableTrip>(
   candidates: { key: string; trip: T }[],
-  { perOption = 2, limit = 8 } = {}
+  /** `latest`: la „ajung până la”, plecările utile sunt ultimele, nu primele. */
+  { perOption = 2, limit = 8, latest = false } = {}
 ): T[] {
   const groups = new Map<string, T[]>()
   for (const { key, trip } of candidates) {
@@ -201,7 +207,8 @@ export function pickResults<T extends RankableTrip>(
     for (const trip of trips) {
       if (pairOf(trip) === pairOf(best)) departures.set(trip.departureAt, trip)
     }
-    return [...departures.values()].sort((a, b) => a.departureAt - b.departureAt).slice(0, perOption)
+    const sorted = [...departures.values()].sort((a, b) => a.departureAt - b.departureAt)
+    return latest ? sorted.slice(-perOption) : sorted.slice(0, perOption)
   })
 
   return picked

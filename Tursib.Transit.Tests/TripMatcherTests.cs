@@ -200,6 +200,48 @@ public class TripMatcherTests
     // --- One vehicle per trip --------------------------------------------------
 
     [Fact]
+    public void ABusStandingMidRoute_IsNotTurnedRound()
+    {
+        // S passes stop 101 at 900 s. A northbound bus held up there from 660 s fits S better and
+        // better, but standing still says nothing about its direction.
+        var net = Street()
+            .Trip("N", 1, "S1", 600, NorthStops, directionId: 0)
+            .Trip("S", 1, "S2", 780, SouthStops, directionId: 1)
+            .Build();
+        var matcher = new TripMatcher(Opts);
+        for (var t = 600; t < 660; t += 5)
+            matcher.Update(Obs("v1", 1, null, null, 0, (t - 600) / 60.0 * 400, heading: 0, speedKmh: 24, t), net, t);
+
+        for (var t = 660; t <= 900; t += 5)
+            Assert.Equal("N", matcher.Update(Obs("v1", 1, null, null, 0, 400, heading: 0, speedKmh: 0, t), net, t)!.TripId);
+
+        // Driving south is evidence: the bus is lost on N first, then matched on S.
+        TripMatch? match = null;
+        for (var t = 905; t <= 930; t += 5)
+            match = matcher.Update(Obs("v1", 1, null, null, 0, 400 - (t - 900) / 60.0 * 400, heading: 180, speedKmh: 24, t), net, t);
+        Assert.Equal("S", match!.TripId);
+    }
+
+    [Fact]
+    public void AVehicleThatChangesLine_LeavesTheOldLinesTrip()
+    {
+        // Both lines share the street; the position alone still fits the held trip of line 1.
+        var net = Street()
+            .Trip("A", 1, "S1", 600, NorthStops)
+            .Trip("B", 2, "S1", 600, NorthStops)
+            .Build();
+        var matcher = new TripMatcher(Opts);
+        Assert.Equal("A", matcher.Update(Obs("v1", 1, 0, null, 0, 100, 0, 24, 615), net, 615)!.TripId);
+
+        var match = matcher.Update(Obs("v1", 2, 0, null, 0, 133, 0, 24, 620), net, 620);
+        Assert.Equal("B", match!.TripId);
+        Assert.Equal(2, match.RouteId);
+
+        // The old trip is free again for another vehicle.
+        Assert.Equal("A", matcher.Update(Obs("v2", 1, 0, null, 0, 133, 0, 24, 620), net, 620)!.TripId);
+    }
+
+    [Fact]
     public void TwoVehicles_NeverHoldTheSameTrip()
     {
         var net = Street()

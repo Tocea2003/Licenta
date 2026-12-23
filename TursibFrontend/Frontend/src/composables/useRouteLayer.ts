@@ -188,8 +188,9 @@ export function useRouteLayer(options: RouteLayerOptions) {
 
   watch(options.stations, async stations => {
     const current = ++request
+    // linia veche nu mai corespunde stațiilor și culorii noi, deci nu o lăsăm pe hartă
+    path.value = []
     if (stations.length === 0) {
-      path.value = []
       renderLabels()
       return
     }

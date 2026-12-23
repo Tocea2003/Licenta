@@ -24,6 +24,12 @@ namespace BusSimulator
                 Environment.ExitCode = await ExperimentCommand.RunAsync(args[1..]);
                 return;
             }
+            // Offline comparison of recorded real positions with a simulation of the same hours.
+            if (args.Length > 0 && args[0].Equals("validate", StringComparison.OrdinalIgnoreCase))
+            {
+                Environment.ExitCode = await ValidateCommand.RunAsync(args[1..]);
+                return;
+            }
 
             // Start a minimal HTTP server so Render sees this as a healthy web service
             var port = Environment.GetEnvironmentVariable("PORT") ?? "10000";

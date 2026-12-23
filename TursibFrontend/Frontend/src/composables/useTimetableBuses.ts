@@ -26,6 +26,8 @@ const REDUCED_TICK_MS = 10_000
 const YESTERDAY_UNTIL_SEC = 4 * 3600
 /** Cât stă mesajul „indisponibil” înainte să dispară cu tot cu opțiunea. */
 const FAILURE_MESSAGE_MS = 8000
+/** Cât așteptăm după o zi nouă care nu s-a putut încărca. */
+const RELOAD_RETRY_MS = 60_000
 
 /** `off` = oferit, `failed` = mesaj scurt, `gone` = nu mai oferim în această sesiune */
 export type TimetableState = 'off' | 'loading' | 'on' | 'failed' | 'gone'
@@ -42,8 +44,10 @@ export interface TimetableOptions {
   t: (key: string, fallback?: string, params?: Record<string, string | number>) => string
 }
 
-async function fetchNetwork(date: string, signal: AbortSignal): Promise<PreparedNetwork> {
+/** Null = în ziua aceea nu circulă nimic (404); orice altă problemă e o eroare. */
+async function fetchNetwork(date: string, signal: AbortSignal): Promise<PreparedNetwork | null> {
   const response = await fetch(`${API_URL}/twin/network?date=${date}`, { signal })
+  if (response.status === 404) return null
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   return prepareNetwork(await response.json() as NetworkDto)
 }
@@ -60,6 +64,7 @@ export function useTimetableBuses(options: TimetableOptions) {
   /** data locală pentru care am încărcat rețeaua */
   let loadedFor = ''
   let reloading = false
+  let retryAt = 0
   let controller: AbortController | null = null
   let timer: ReturnType<typeof setInterval> | null = null
   let failureTimer: ReturnType<typeof setTimeout> | null = null
@@ -172,8 +177,9 @@ export function useTimetableBuses(options: TimetableOptions) {
   async function load(signal: AbortSignal): Promise<{ date: string; networks: PreparedNetwork[] }> {
     const { date, sec } = bucharestClock(Date.now())
     const wanted = sec < YESTERDAY_UNTIL_SEC ? [date, shiftDate(date, -1)] : [date]
-    const results = await Promise.allSettled(wanted.map(day => fetchNetwork(day, signal)))
-    const loaded = results.flatMap(result => (result.status === 'fulfilled' ? [result.value] : []))
+    // o zi lipsă din cauza unei erori ar arăta „nicio cursă” deși nu știm: atunci eșuăm cu totul
+    const results = await Promise.all(wanted.map(day => fetchNetwork(day, signal)))
+    const loaded = results.filter(network => network !== null)
     if (loaded.length === 0) throw new Error('No timetable network')
     return { date, networks: loaded }
   }
@@ -190,14 +196,15 @@ export function useTimetableBuses(options: TimetableOptions) {
       networks = [...loaded, ...networks.filter(n => n.serviceDate === loadedFor && !known.has(n.serviceDate))]
       loadedFor = date
     } catch {
-      // rămânem pe ce avem și reîncercăm la următorul tick
+      // rămânem pe ce avem și reîncercăm peste un minut, nu la fiecare tick
+      retryAt = Date.now() + RELOAD_RETRY_MS
     } finally {
       reloading = false
     }
   }
 
   function tick() {
-    if (bucharestClock(Date.now()).date !== loadedFor) void reloadForNewDay()
+    if (bucharestClock(Date.now()).date !== loadedFor && Date.now() >= retryAt) void reloadForNewDay()
     render()
   }
 
@@ -213,6 +220,7 @@ export function useTimetableBuses(options: TimetableOptions) {
   async function enable() {
     if (state.value !== 'off') return
     state.value = 'loading'
+    retryAt = 0
     const current = new AbortController()
     controller = current
     const timeout = setTimeout(() => current.abort(), FETCH_TIMEOUT_MS)

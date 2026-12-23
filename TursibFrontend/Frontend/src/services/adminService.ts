@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { LOGOUT_EVENT } from '@/utils/session'
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5022/api'
 
@@ -133,6 +134,7 @@ const authService = {
     localStorage.removeItem('admin_user')
     localStorage.removeItem('token')
     localStorage.removeItem('user')
+    window.dispatchEvent(new Event(LOGOUT_EVENT))
   },
 
   isAuthenticated(): boolean {

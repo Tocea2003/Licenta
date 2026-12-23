@@ -41,7 +41,9 @@ const closeOnOutsideClick = (event: MouseEvent) => {
   if (!moreWrapper.value?.contains(event.target as Node)) menuOpen.value = false
 }
 const closeOnEscape = (event: KeyboardEvent) => {
-  if (event.key === 'Escape') menuOpen.value = false
+  if (event.key !== 'Escape' || !menuOpen.value) return
+  event.preventDefault()
+  menuOpen.value = false
 }
 onMounted(() => {
   document.addEventListener('click', closeOnOutsideClick)

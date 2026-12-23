@@ -7,6 +7,7 @@ import { useLanguage } from '@/composables/useLanguage'
 import { useFavorites } from '@/composables/useFavorites'
 import { useRecentSearches, type RecentSearch } from '@/composables/useRecentSearches'
 import { useStatistics } from '@/composables/useStatistics'
+import { expectList } from '@/components/sidebar/requests'
 import { normalizeSearch, searchByName } from '@/utils/searchText'
 import { useDismiss } from './useDismiss'
 import './shell.css'
@@ -48,7 +49,7 @@ const loadRoutes = async () => {
   if (routesRequested) return
   routesRequested = true
   try {
-    routes.value = await apiService.getRoutes()
+    routes.value = expectList(await apiService.getRoutes())
   } catch {
     routesRequested = false // următorul focus reîncearcă
   }
@@ -197,6 +198,7 @@ const panelVisible = computed(() =>
 const choose = (option: Option) => {
   option.select()
   query.value = ''
+  activeIndex.value = 0
   open.value = false
   input.value?.blur()
 }
@@ -240,6 +242,8 @@ const onShortcut = (event: KeyboardEvent) => {
   const slash = event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey
   const combo = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k'
   if (!slash && !combo) return
+  // focusul nu iese dintr-o fereastră modală deschisă (bilet, dialog, tur)
+  if (document.querySelector('[aria-modal="true"]')) return
   const target = event.target as HTMLElement | null
   if (slash && target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
   event.preventDefault()

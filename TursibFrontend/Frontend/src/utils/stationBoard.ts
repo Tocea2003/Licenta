@@ -1,5 +1,6 @@
 import type { StationScheduleEntry } from '@/services/apiService'
 import type { BusLocation } from '@/types/bus'
+import { bucharestClock, serviceDayStartMs } from '@/utils/timetablePositions'
 
 // Logica pură a panoului de plecări dintr-o stație.
 
@@ -36,8 +37,9 @@ export function departureMinutes(time: string): number | null {
 }
 
 /**
- * Plecările din următoarea oră, din orarul stației. Orarul conține toate calendarele
- * de serviciu, deci aceeași linie și oră pot apărea de mai multe ori: le afișăm o dată.
+ * Plecările din următoarea oră, din orarul stației. Fiecare intrare spune ziua ei de serviciu
+ * (și cursele de ieri de după miezul nopții, și primele de mâine). Fără calendar în feed, aceeași
+ * linie și oră pot apărea de mai multe ori: le afișăm o dată.
  */
 export function upcomingDepartures(
   schedule: readonly StationScheduleEntry[],
@@ -45,24 +47,26 @@ export function upcomingDepartures(
   directionLabel: DirectionLabel,
   limit = 10
 ): Departure[] {
-  const currentMinutes = now.getHours() * 60 + now.getMinutes()
+  const today = bucharestClock(now.getTime()).date
+  const currentMinute = Math.floor(now.getTime() / 60_000) * 60_000
   const departures = new Map<string, Departure>()
 
   for (const entry of schedule) {
     const minutes = departureMinutes(entry.departureTime)
     if (minutes === null) continue
-    const diffSeconds = (minutes - currentMinutes) * 60
+    const at = serviceDayStartMs(entry.serviceDate ?? today) + minutes * 60_000
+    const diffSeconds = (at - currentMinute) / 1000
     if (diffSeconds < 0 || diffSeconds > 3600) continue
 
     const direction = entry.direction || directionLabel(entry.directionId)
-    const key = `${entry.routeNumber}|${direction}|${minutes}`
+    const key = `${entry.routeNumber}|${direction}|${at}`
     departures.set(key, {
       key,
       routeId: entry.routeId,
       routeNumber: entry.routeNumber,
       routeName: entry.routeName,
       direction,
-      arrivalTime: now.getTime() + diffSeconds * 1000,
+      arrivalTime: at,
       color: entry.routeColor || FALLBACK_COLOR
     })
   }
@@ -103,16 +107,17 @@ export function liveArrivals(buses: readonly BusLocation[], stationId: number): 
     .sort((a, b) => (a.nextStationEta ?? Infinity) - (b.nextStationEta ?? Infinity))
 }
 
-/** Toate orele din orar, grupate pe linie și destinație. */
+/** Toate orele din orarul zilei `today`, grupate pe linie și destinație. */
 export function fullTimetable(
   schedule: readonly StationScheduleEntry[],
-  directionLabel: DirectionLabel
+  directionLabel: DirectionLabel,
+  today = bucharestClock(Date.now()).date
 ): TimetableGroup[] {
   const groups = new Map<string, TimetableGroup & { minutes: Set<number> }>()
 
   for (const entry of schedule) {
     const minutes = departureMinutes(entry.departureTime)
-    if (minutes === null) continue
+    if (minutes === null || (entry.serviceDate && entry.serviceDate !== today)) continue
     const direction = entry.direction || directionLabel(entry.directionId)
     const key = `${entry.routeNumber}|${direction}`
     let group = groups.get(key)

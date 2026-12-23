@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using Tursib.Transit.Control;
 using TursibBackend.Services.Twin;
 
 namespace TursibBackend.Services.Observability;
@@ -23,6 +24,10 @@ public sealed class TursibMetrics
     private long _positionsMessages;
     private long _twinMessages;
     private long _bunchingMessages;
+    private long _controlMessages;
+    private long _commandsSent;
+    private long _commandsApplied;
+    private long _commandsExpired;
     private long _episodesOpened;
     private long _episodesClosed;
     private int _episodesOpen;
@@ -45,6 +50,8 @@ public sealed class TursibMetrics
             "{episode}", "Bunching episodes closed.");
         meter.CreateObservableGauge("tursib.bunching.episodes.open", () => Volatile.Read(ref _episodesOpen),
             "{episode}", "Bunching episodes open now.");
+        meter.CreateObservableCounter("tursib.control.commands", ControlCommands,
+            "{command}", "Holding commands by the state they reached (sent, then applied or expired).");
         meter.CreateObservableGauge("tursib.twin.vehicles", () => TwinVehicles(twins),
             "{vehicle}", "Vehicles in the twin, matched or not to a scheduled trip.");
 
@@ -73,6 +80,18 @@ public sealed class TursibMetrics
 
     public void BunchingMessageSent() => Interlocked.Increment(ref _bunchingMessages);
 
+    public void ControlMessageSent() => Interlocked.Increment(ref _controlMessages);
+
+    public void ControlCommand(AdviceState state)
+    {
+        switch (state)
+        {
+            case AdviceState.Sent: Interlocked.Increment(ref _commandsSent); break;
+            case AdviceState.Applied: Interlocked.Increment(ref _commandsApplied); break;
+            default: Interlocked.Increment(ref _commandsExpired); break;
+        }
+    }
+
     public void EpisodeChanged(bool closed) => Interlocked.Increment(ref closed ? ref _episodesClosed : ref _episodesOpened);
 
     public void SetOpenEpisodes(int count) => Volatile.Write(ref _episodesOpen, count);
@@ -90,7 +109,15 @@ public sealed class TursibMetrics
     [
         new(Interlocked.Read(ref _positionsMessages), new KeyValuePair<string, object?>("type", "positions")),
         new(Interlocked.Read(ref _twinMessages), new KeyValuePair<string, object?>("type", "twin")),
-        new(Interlocked.Read(ref _bunchingMessages), new KeyValuePair<string, object?>("type", "bunching"))
+        new(Interlocked.Read(ref _bunchingMessages), new KeyValuePair<string, object?>("type", "bunching")),
+        new(Interlocked.Read(ref _controlMessages), new KeyValuePair<string, object?>("type", "control"))
+    ];
+
+    private Measurement<long>[] ControlCommands() =>
+    [
+        new(Interlocked.Read(ref _commandsSent), new KeyValuePair<string, object?>("state", "sent")),
+        new(Interlocked.Read(ref _commandsApplied), new KeyValuePair<string, object?>("state", "applied")),
+        new(Interlocked.Read(ref _commandsExpired), new KeyValuePair<string, object?>("state", "expired"))
     ];
 
     private static Measurement<int>[] TwinVehicles(NetworkState twins)

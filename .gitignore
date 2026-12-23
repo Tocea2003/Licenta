@@ -53,3 +53,7 @@
 
 # Old SQLite database (data now lives in Supabase/PostgreSQL); kept locally only
 **/TursibDb.db
+
+# SQLite side files of the old database
+*.db-shm
+*.db-wal

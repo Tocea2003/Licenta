@@ -41,6 +41,32 @@ public sealed class ServiceClock
     /// <summary>Same as <see cref="At(long)"/> for a <see cref="DateTimeOffset"/>.</summary>
     public (DateOnly Date, int Sec) At(DateTimeOffset instant) => At(instant.ToUnixTimeSeconds());
 
+    /// <summary>
+    /// The instant GTFS times of <paramref name="date"/> count from: local noon minus 12 h.
+    /// That is local midnight except on the two days the clocks change.
+    /// </summary>
+    public DateTimeOffset DayStart(DateOnly date)
+    {
+        var noon = TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(new TimeOnly(12, 0)), _tz);
+        return new DateTimeOffset(noon, TimeSpan.Zero).AddHours(-12);
+    }
+
+    /// <summary>
+    /// A local wall-clock time as seconds of the service day <paramref name="date"/> (negative
+    /// before it, past 86 400 after it). A time the clocks skip over is read as one hour later.
+    /// </summary>
+    public int ServiceSec(DateOnly date, DateTime wall)
+    {
+        var local = DateTime.SpecifyKind(wall, DateTimeKind.Unspecified);
+        if (_tz.IsInvalidTime(local)) local = local.AddHours(1);
+        var utc = TimeZoneInfo.ConvertTimeToUtc(local, _tz);
+        return (int)(utc - DayStart(date).UtcDateTime).TotalSeconds;
+    }
+
+    /// <summary>The local wall-clock time of second <paramref name="serviceSec"/> of a service day.</summary>
+    public DateTime WallClock(DateOnly date, int serviceSec) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DayStart(date).UtcDateTime.AddSeconds(serviceSec), _tz);
+
     /// <summary>The local service date now.</summary>
     public DateOnly Today(TimeProvider? time = null) => At((time ?? TimeProvider.System).GetUtcNow()).Date;
 }

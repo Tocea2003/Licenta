@@ -79,11 +79,20 @@ export function shiftDate(date: string, days: number): string {
   return moved.toISOString().slice(0, 10)
 }
 
+/**
+ * Momentul (ms) de la care se numără orele GTFS ale unei zile: prânzul local minus 12 ore.
+ * E miezul nopții, în afară de cele două zile în care se schimbă ora.
+ */
+export function serviceDayStartMs(serviceDate: string): number {
+  const noonUtc = Date.parse(`${serviceDate}T12:00:00Z`)
+  // la prânz decalajul e deja cel de după schimbarea orei
+  const offsetMs = (bucharestClock(noonUtc).sec - 43_200) * 1000
+  return noonUtc - offsetMs - 43_200_000
+}
+
 /** Momentul `nowMs` în secunde ale zilei de serviciu `serviceDate` (peste 86 400 după miezul nopții). */
 export function serviceSecAt(nowMs: number, serviceDate: string): number {
-  const { date, sec } = bucharestClock(nowMs)
-  const days = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${serviceDate}T00:00:00Z`)) / 86_400_000)
-  return sec + days * 86_400
+  return Math.floor((nowMs - serviceDayStartMs(serviceDate)) / 1000)
 }
 
 function prepareShape(coords: number[]): PreparedShape | null {

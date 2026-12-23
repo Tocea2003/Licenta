@@ -99,7 +99,11 @@ watch(isPanelRoute, async open => {
     sheet.value?.focus({ preventScroll: true })
   } else {
     await nextTick()
-    returnFocusTo?.focus?.({ preventScroll: true })
+    // Pe ecrane late pagina nu e modală: dacă focusul e deja în altă parte, rămâne acolo
+    const active = document.activeElement
+    if (!active || active === document.body || active.closest('.panel-overlay')) {
+      returnFocusTo?.focus?.({ preventScroll: true })
+    }
   }
 }, { immediate: true })
 

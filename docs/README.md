@@ -4,7 +4,7 @@ Index al documentației de inginerie de sistem a proiectului de master „Advanc
 (platformă event-driven, digital twin al rețelei Tursib, control al bus bunching-ului). Documentele sunt în
 română; termenii tehnici uzuali rămân în engleză. Ultima actualizare: 2026-12-22.
 
-Starea descrisă: `main`, cu etapele 2, 3, 4A, 4B, 4D și 5 integrate. Bucla de control live (4C) nu e implementată.
+Starea descrisă: `main`, cu etapele 2, 3, 4 (inclusiv bucla de control live 4C, oprită implicit) și 5 integrate.
 
 ## Ordine de citire recomandată
 
@@ -49,6 +49,7 @@ Indexul complet și formatul sunt în [adr/README.md](adr/README.md).
 | [010](adr/010-holding-control-and-experiments.md) | Politici de holding și experimente offline |
 | [011](adr/011-observability.md) | Observabilitate: metrici Prometheus și endpoint-uri de sănătate |
 | [012](adr/012-load-and-resilience-testing.md) | Teste de încărcare și de toleranță la defecte |
+| [013](adr/013-live-holding-control.md) | Bucla de control live: sfaturi de reținere din twin, prin MQTT |
 
 ## Plan și rezultate
 
@@ -62,7 +63,8 @@ Indexul complet și formatul sunt în [adr/README.md](adr/README.md).
 
 ## Ce lipsește încă (planificat)
 
-- Securizarea MQTT (REQ-N-11) și bucla de control live prin MQTT (etapa 4C, opțională).
+- Securizarea MQTT (REQ-N-11), obligatorie mai ales cu bucla de control pornită (ADR-013).
+- Măsurarea efectului buclei de control live asupra neregularității.
 - Rularea de scenarii din consola dispecerului; experimentele se pornesc din linia de comandă.
 - Trasarea distribuită (tracing); există doar metrici și jurnale.
 - O măsurare a latenței cap-coadă cu rezoluție sub o secundă și teste de cădere a brokerilor.

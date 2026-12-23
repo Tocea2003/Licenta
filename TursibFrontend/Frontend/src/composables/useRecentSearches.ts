@@ -21,6 +21,12 @@ const MAX_RECENT_SEARCHES = 10
 const recentSearches = ref<RecentSearch[]>([])
 let isInitialized = false
 
+/** O intrare din care căutarea și planificatorul pot citi fără să crape. */
+const isReadable = (entry: unknown): entry is RecentSearch => {
+  const search = entry as RecentSearch | null
+  return typeof search?.query === 'string' && typeof search.result?.name === 'string'
+}
+
 // Încarcă recent searches din localStorage
 const loadRecentSearches = () => {
   if (isInitialized) return
@@ -28,7 +34,8 @@ const loadRecentSearches = () => {
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
     if (stored) {
-      recentSearches.value = JSON.parse(stored)
+      const parsed: unknown = JSON.parse(stored)
+      recentSearches.value = Array.isArray(parsed) ? parsed.filter(isReadable) : []
       console.log('✅ Loaded', recentSearches.value.length, 'recent searches')
     }
   } catch (error) {

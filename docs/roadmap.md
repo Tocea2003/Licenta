@@ -1,11 +1,11 @@
 # Roadmap — TURSIB Digital Twin (master ASE)
 
-Plan până la predare. Țintă: ~**15 ianuarie 2027**. Ultima actualizare: 2026-12-22 (seara).
+Plan până la predare. Țintă: ~**15 ianuarie 2027**. Ultima actualizare: 2026-12-23.
 
 Prioritatea e miezul lucrării: etapele 3–5, documentația de inginerie de sistem și rezultatele
 de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e opțional, la final.
 
-## Stare curentă (22 dec. 2026)
+## Stare curentă (23 dec. 2026)
 
 | Etapă | Stare |
 |---|---|
@@ -19,12 +19,12 @@ de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e op�
 | 4A — headway + detecție bus bunching | ✅ PR #26, #30, #33 |
 | 4B — politici de holding + experimente offline | ✅ PR #27; pe linii reale: PR #36 (`docs/experiments/stage4-holding-real-lines.md`) |
 | 4D — consola dispecer (Marey, headway, episoade) | ✅ PR #28, #31, #34 (actualizare live prin SignalR, verificată în browser) |
-| 4C — bucla de control live prin MQTT | ⏳ opțională, neînceput |
+| 4C — bucla de control live prin MQTT | ✅ implementată și testată în proces (ADR-013), oprită implicit; de verificat cap-coadă pe brokeri reali și de măsurat efectul |
 | 1 — documentație SE (cerințe, C4, scenarii de calitate, trasabilitate) | ✅ PR #29, actualizată cu etapele 4 și 5 |
 | 5A — observabilitate (`/metrics`, sănătate, Grafana) | ✅ PR #32 |
 | 5B — teste de încărcare și de toleranță la erori | ✅ PR #35 (`docs/experiments/stage5-load-and-resilience.md`) |
 | 5C — rulare cap-coadă pe brokeri reali | ✅ manual, 22 dec. (`docs/experiments/stage5-live-run.md`); neînregistrată video |
-| Validare pe poziții reale | 🔄 în lucru |
+| Validare pe poziții reale | ✅ o seară (22 dec., 109 min): acoperire 91,4%, simulator calibrat parțial; acuratețea pe date reale rămâne necunoscută (`docs/experiments/stage3-real-data-validation.md`) |
 | Producția (Render + Supabase) | ❌ baza Supabase e oprită; de repornit și de importat calendarul GTFS |
 | Redactarea lucrării | ⏳ neînceput |
 
@@ -47,7 +47,7 @@ de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e op�
 
 ### S3 — 1–7 ian: consola dispecer (4D) + start etapa 5
 - **4D — consola dispecer** (frontend): grafic Marey, tabel headway, listă bunching, rulare
-  scenarii. *(4C — bucla de control live prin MQTT — opțională, prima tăiată.)*
+  scenarii. *(4C — bucla de control live prin MQTT — făcută pe 23 dec.)*
 - **Start etapa 5**: observabilitate (OpenTelemetry, `/metrics`), început teste de încărcare.
 - Datorie tehnică dacă e timp: split `MapView.vue`, purjat `TursibDb.db` din istoric.
 
@@ -61,7 +61,7 @@ de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e op�
 Demo mobil (2–3 zile) doar dacă tot ce e mai sus e gata; altfel după predare.
 
 ## Ordinea de tăiere (dacă rămânem în urmă)
-Prima → ultima: 4C bucla de control live → mobil → split `MapView.vue` → purjat `TursibDb.db`
+Prima → ultima: mobil → split `MapView.vue` → purjat `TursibDb.db`
 → UI rulare scenarii din 4D (se păstrează graficul Marey).
 
 **Nu se taie niciodată:** 3D, 4A, experimentele 4B (rezultatele), docs SE de bază, demo de flux.

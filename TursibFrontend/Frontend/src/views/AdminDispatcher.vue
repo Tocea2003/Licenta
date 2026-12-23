@@ -101,6 +101,11 @@
           <BunchingEventsList v-else :events="events" :now-unix="lastUpdated ?? undefined" />
         </section>
       </div>
+
+      <section v-if="control" class="card control-card">
+        <h3 class="card-title">{{ t('ctrlTitle') }}</h3>
+        <ControlAdviceList :enabled="control.enabled" :policy="control.policy" :advice="advice" />
+      </section>
     </template>
   </div>
 </template>
@@ -112,14 +117,15 @@ import { ArrowRight, RefreshCw, ServerOff } from 'lucide-vue-next'
 import MareyChart from '@/components/dispatch/MareyChart.vue'
 import HeadwayTable from '@/components/dispatch/HeadwayTable.vue'
 import BunchingEventsList from '@/components/dispatch/BunchingEventsList.vue'
+import ControlAdviceList from '@/components/dispatch/ControlAdviceList.vue'
 import { useLanguage } from '@/composables/useLanguage'
 import { usePolling } from '@/composables/usePolling'
 import { useRouteTwin } from '@/composables/useRouteTwin'
 import { dispatchService } from '@/services/dispatchService'
 import { formatUnixTime } from '@/utils/dispatchFormat'
-import { addEpisode, addVehicles, mergeEpisodes, mergeTrajectories, type LiveMap } from '@/utils/dispatchLive'
+import { addAdvice, addEpisode, addVehicles, mergeAdvice, mergeEpisodes, mergeTrajectories, type LiveMap } from '@/utils/dispatchLive'
 import { DEFAULT_WINDOW_MIN, WINDOW_OPTIONS_MIN } from '@/utils/marey'
-import type { BunchingEvent, Resource, RouteHeadways, RouteOption, RouteTrajectories, TwinVehicle } from '@/types/dispatch'
+import type { BunchingEvent, ControlStatus, HoldAdvice, Resource, RouteHeadways, RouteOption, RouteTrajectories, TwinVehicle } from '@/types/dispatch'
 
 /** REST la 5 s; cât timp hub-ul trimite mesaje, REST doar reconfirmă starea completă. */
 const POLL_MS = 5_000
@@ -138,6 +144,7 @@ const windowMin = ref<number>(DEFAULT_WINDOW_MIN)
 const trajRes = ref<Resource<RouteTrajectories> | null>(null)
 const headwaysRes = ref<Resource<RouteHeadways> | null>(null)
 const eventsRes = ref<Resource<BunchingEvent[]> | null>(null)
+const controlRes = ref<Resource<ControlStatus> | null>(null)
 const loading = ref(false)
 const lastUpdated = ref<number | null>(null)
 
@@ -147,6 +154,7 @@ const baseSeq = ref(0)
 /** mesajele SignalR ale rutei selectate, suprapuse peste starea din REST */
 const liveVehicles = shallowRef<LiveMap<TwinVehicle>>(new Map())
 const liveEpisodes = shallowRef<LiveMap<BunchingEvent>>(new Map())
+const liveAdvice = shallowRef<LiveMap<HoldAdvice>>(new Map())
 /** hub-ul se încearcă abia după ce REST a arătat că twin-ul rulează (în producție nu rulează) */
 const twinSeen = ref(false)
 
@@ -164,6 +172,12 @@ const events = computed(() => {
   if (eventsRes.value?.state !== 'ok') return []
   // doar episoadele direcției selectate, cele mai noi primele
   return mergeEpisodes(eventsRes.value.data, liveEpisodes.value, baseSeq.value).filter((e) => e.directionId === directionId.value)
+})
+/** null cât timp endpoint-ul nu a răspuns (sau lipsește): cardul de control nu se afișează */
+const control = computed(() => (controlRes.value?.state === 'ok' ? controlRes.value.data : null))
+const advice = computed(() => {
+  if (control.value === null) return []
+  return mergeAdvice(control.value.advice, liveAdvice.value, baseSeq.value).filter((a) => a.directionId === directionId.value)
 })
 const headwaysMissing = computed(() => headwaysRes.value?.state !== 'ok')
 const eventsMissing = computed(() => eventsRes.value?.state !== 'ok')
@@ -201,10 +215,11 @@ const load = async () => {
   const seq = ++fetchSeq
   loading.value = true
   try {
-    const [traj, hw, ev] = await Promise.all([
+    const [traj, hw, ev, ctrl] = await Promise.all([
       dispatchService.getTrajectories(id, dir),
       dispatchService.getHeadways(id, dir),
       dispatchService.getBunchingEvents(id),
+      dispatchService.getControlAdvice(id),
     ])
     // răspuns depășit (s-a schimbat ruta/direcția între timp)
     if (seq !== fetchSeq || id !== routeId.value || dir !== directionId.value) return
@@ -212,6 +227,7 @@ const load = async () => {
     trajRes.value = traj
     headwaysRes.value = hw
     eventsRes.value = ev
+    controlRes.value = ctrl
     lastUpdated.value = nowSec()
     if (!twinOffline.value) twinSeen.value = true
   } finally {
@@ -230,6 +246,10 @@ const { status: twinStatus } = useRouteTwin({
     liveEpisodes.value = addEpisode(liveEpisodes.value, episode, fetchSeq)
     lastUpdated.value = nowSec()
   },
+  onAdvice: (a) => {
+    liveAdvice.value = addAdvice(liveAdvice.value, a, fetchSeq)
+    lastUpdated.value = nowSec()
+  },
   // ce s-a schimbat înainte de abonare (sau cât a lipsit conexiunea) nu se retrimite
   onWatching: () => void refresh(),
 })
@@ -241,6 +261,7 @@ watch(
   () => {
     liveVehicles.value = new Map()
     liveEpisodes.value = new Map()
+    liveAdvice.value = new Map()
   },
   { flush: 'sync' },
 )
@@ -249,6 +270,7 @@ watch([routeId, directionId], () => {
   trajRes.value = null
   headwaysRes.value = null
   eventsRes.value = null
+  controlRes.value = null
   void refresh()
 })
 
@@ -506,6 +528,9 @@ onMounted(async () => {
 }
 .grid .card {
   margin-bottom: 0;
+}
+.control-card {
+  margin: 16px 0 0;
 }
 .muted {
   margin: 0;

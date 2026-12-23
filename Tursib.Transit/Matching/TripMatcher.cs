@@ -103,6 +103,8 @@ public sealed class TripMatcher
     private const double BackwardMoveM = 100;    // progress regressing more than this is penalised
     private const double FinishedGraceSec = 120; // past the scheduled end, the trip is treated as finished
     private const double BackwardPenaltySec = 1800;
+    private const double EvidenceSpeedKmh = 5;   // slower than this, the heading says nothing
+    private const double TurnaroundM = 200;      // this close to its last stop a standing bus may take the return trip
     private const double OwnedPenaltySec = 1_000_000; // dominates: a trip already held by another vehicle is avoided
 
     private sealed class VehState
@@ -168,7 +170,7 @@ public sealed class TripMatcher
         bool Gate(ScheduledTrip trip, ShapeProjection proj)
         {
             if (proj.OffsetM > _opt.MaxOffsetM) return false;
-            if (obs.HeadingDeg is double hdg && obs.SpeedKmh > 5)
+            if (obs.HeadingDeg is double hdg && obs.SpeedKmh > EvidenceSpeedKmh)
             {
                 var bearing = net.ShapeOf(net.PatternOf(trip)).BearingAt(proj.DistanceAlongM);
                 if (Geodesy.AngleDiffDeg(hdg, bearing) > _opt.MaxHeadingDiffDeg) return false;
@@ -189,8 +191,9 @@ public sealed class TripMatcher
             return score;
         }
 
-        // Best gated candidate among the route's active trips (optionally excluding one trip).
-        (ScheduledTrip Trip, ShapeProjection Proj, double Score)? BestCandidate(string? excludeTripId)
+        // Best gated candidate among the route's active trips (optionally excluding one trip, or
+        // looking in one direction only).
+        (ScheduledTrip Trip, ShapeProjection Proj, double Score)? BestCandidate(string? excludeTripId, int? onlyDirection = null)
         {
             (ScheduledTrip, ShapeProjection, double)? best = null;
 
@@ -209,6 +212,11 @@ public sealed class TripMatcher
                 }
             }
 
+            if (onlyDirection is not null)
+            {
+                Scan(onlyDirection);
+                return best is null ? null : (best.Value.Item1, best.Value.Item2, best.Value.Item3);
+            }
             Scan(obs.DirectionId);
             // If a direction was declared but nothing fits, or no direction was given, try both.
             if (best is null && obs.DirectionId is not null) Scan(null);
@@ -226,6 +234,14 @@ public sealed class TripMatcher
                 return Commit(net, state, obs, declared, dproj, serviceSec, MatchMethod.Declared);
             }
             DeclaredMismatches++;
+        }
+
+        // A vehicle that changed line starts over.
+        if (state.TripId is not null && net.Trips.TryGetValue(state.TripId, out var old) && old.RouteId != obs.RouteId)
+        {
+            ReleaseOwner(old.TripId, obs.VehicleId);
+            Reset(state);
+            projCache.Clear();
         }
 
         // 2-5. Held trip with hysteresis.
@@ -254,7 +270,10 @@ public sealed class TripMatcher
 
                 state.MissCount = 0;
                 var heldScore = ScoreOf(held, hproj);
-                var challenger = BestCandidate(excludeTripId: held.TripId);
+                // Without a declared direction, a bus standing mid-route gives no evidence of having turned round.
+                var standing = obs.DirectionId is null && (obs.HeadingDeg is null || obs.SpeedKmh <= EvidenceSpeedKmh);
+                var atTurnaround = pattern.StopDistM[^1] - hproj.DistanceAlongM <= TurnaroundM;
+                var challenger = BestCandidate(held.TripId, standing && !atTurnaround ? held.DirectionId : null);
                 if (challenger is { } ch && heldScore - ch.Score >= _opt.SwitchMarginSec)
                 {
                     if (state.ChallengerTripId == ch.Trip.TripId) state.ChallengerStreak++;

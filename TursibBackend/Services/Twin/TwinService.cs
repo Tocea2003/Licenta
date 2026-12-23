@@ -8,6 +8,7 @@ using Tursib.Transit.Headways;
 using Tursib.Transit.Matching;
 using Tursib.Transit.Network;
 using TursibBackend.Hubs;
+using TursibBackend.Services.Control;
 using TursibBackend.Services.Events;
 using TursibBackend.Services.Observability;
 
@@ -39,6 +40,7 @@ public sealed class TwinService : BackgroundService
     private readonly ILogger<TwinService> _logger;
     private readonly TursibMetrics _metrics;
     private readonly BunchingRecorder _recorder;
+    private readonly ControlCoordinator? _control;   // null unless Control:Enabled
     private readonly BunchingDetector _bunching;
     private readonly TripMatcher _matcher = new(new MatcherOptions());
     private readonly Dictionary<string, Ring> _trajectories = new(StringComparer.Ordinal);
@@ -53,8 +55,10 @@ public sealed class TwinService : BackgroundService
         IOptions<EventPipelineOptions> pipeline,
         BunchingRecorder recorder,
         TursibMetrics metrics,
-        ILogger<TwinService> logger)
+        ILogger<TwinService> logger,
+        ControlCoordinator? control = null)
     {
+        _control = control;
         _queue = queue;
         _state = state;
         _networks = networks;
@@ -101,6 +105,9 @@ public sealed class TwinService : BackgroundService
                 await BroadcastChangedAsync(stoppingToken);
 
                 var now = DateTimeOffset.UtcNow;
+                if (_control is not null)
+                    await _control.EvaluateAsync(network, _state.Snapshot(), now, stoppingToken);
+
                 if (network is not null && (now - lastBunching).TotalSeconds >= _options.BunchingEvaluateEverySec - 0.5)
                 {
                     lastBunching = now;

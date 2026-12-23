@@ -103,6 +103,37 @@ export interface BunchingEvent {
   maxSeverity: 'warning' | 'bunched'
 }
 
+/** `sent`: trimisă vehiculului; `applied`: reținerea a fost adăugată la stație; `expired`: nu se mai aplică. */
+export type AdviceState = 'sent' | 'applied' | 'expired'
+
+/** Un sfat de reținere (stage 4C): `GET /api/control/advice` și mesajul SignalR `control`. */
+export interface HoldAdvice {
+  id: string
+  routeId: number
+  directionId: number
+  vehicleId: string
+  tripId: string
+  stopId: number
+  stopName: string
+  holdSec: number
+  forwardHeadwaySec: number
+  scheduledHeadwaySec: number
+  policy: string
+  /** unix, secunde */
+  issuedAt: number
+  expiresAt: number
+  state: AdviceState
+  stateAt: number
+  /** de ce a expirat (valori fixe din backend); null în rest */
+  reason: string | null
+}
+
+export interface ControlStatus {
+  enabled: boolean
+  policy: string | null
+  advice: HoldAdvice[]
+}
+
 /** Linie din lista de trasee (selectorul de rută). */
 export interface RouteOption {
   id: number

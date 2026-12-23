@@ -1,5 +1,6 @@
 import { ref, computed } from 'vue'
 import axios from 'axios'
+import { LOGOUT_EVENT } from '@/utils/session'
 
 export interface FavoriteLocation {
   id: string
@@ -41,7 +42,15 @@ const favorites = ref<FavoriteLocation[]>([])
 const isLoading = ref(false)
 /** Eroarea ultimei încărcări (ca pagina să nu arate „nicio locație” când API-ul e căzut). */
 const loadError = ref<unknown>(null)
-let isInitialized = false
+/** Token-ul contului ale cărui locații sunt în memorie. */
+let loadedFor: string | null = null
+
+const forgetFavorites = () => {
+  favorites.value = []
+  loadError.value = null
+  loadedFor = null
+}
+window.addEventListener(LOGOUT_EVENT, forgetFavorites)
 
 // Verifică dacă utilizatorul este autentificat
 const isAuthenticated = () => {
@@ -100,17 +109,22 @@ const loadFavorites = async () => {
 
   // Nu face nimic dacă nu e autentificat
   if (!isAuthenticated()) {
-    favorites.value = []
+    forgetFavorites()
     console.log('ℹ️ Not authenticated, skipping favorites load')
     return
   }
   
+  const token = localStorage.getItem('token')
+  loadedFor = token
   isLoading.value = true
   try {
     const response = await favoritesApi.get('/Favorites')
+    // între timp s-a deconectat sau a intrat alt cont
+    if (localStorage.getItem('token') !== token) return
     favorites.value = response.data
     console.log('✅ Loaded', favorites.value.length, 'favorite locations from backend')
   } catch (error: any) {
+    if (localStorage.getItem('token') !== token) return
     // Șterge token-ul invalid la 401
     if (error.response?.status === 401) {
       console.warn('⚠️ 401 Unauthorized - clearing invalid token')
@@ -121,17 +135,17 @@ const loadFavorites = async () => {
     favorites.value = []
     loadError.value = error
   } finally {
-    isLoading.value = false
+    // un răspuns depășit nu oprește încărcarea contului care i-a luat locul
+    if (loadedFor === token || loadedFor === null) isLoading.value = false
   }
 }
 
 export const useFavorites = () => {
-  // Inițializează la prima utilizare doar dacă există token
-  if (!isInitialized) {
-    isInitialized = true
-    if (isAuthenticated()) {
-      loadFavorites()
-    }
+  // La prima utilizare sau când contul conectat e altul decât cel din memorie
+  const token = localStorage.getItem('token')
+  if (token !== loadedFor) {
+    if (loadedFor) forgetFavorites()
+    if (token) void loadFavorites()
   }
   
   // Computed pentru diferite tipuri
@@ -294,10 +308,8 @@ export const useFavorites = () => {
 
   // Reîncarcă favorites din backend
   const refreshFavorites = async (): Promise<void> => {
-    isInitialized = false
     favorites.value = []
     await loadFavorites()
-    isInitialized = true
   }
   
   return {
