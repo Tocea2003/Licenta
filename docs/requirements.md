@@ -2,7 +2,7 @@
 
 Document de inginerie de sistem (etapa 1). Descrie contextul, părțile interesate și cerințele
 platformei de urmărire în timp real și control al bus bunching-ului pentru transportul public din
-Sibiu. Ultima actualizare: 2026-12-18.
+Sibiu. Ultima actualizare: 2026-12-23.
 
 Documentele înrudite: [traceability.md](traceability.md) (cerință → ADR → cod → test),
 [architecture/quality-scenarios.md](architecture/quality-scenarios.md) (scenarii de calitate),
@@ -34,7 +34,7 @@ simulat.
 | Parte interesată | Interes / nevoie | Cerințe principale |
 |---|---|---|
 | **Pasageri din Sibiu** | Să vadă unde e autobuzul, când ajunge, cum ajung dintr-un punct în altul | REQ-F-01…F-07, F-23, REQ-N-01, N-02, N-23 |
-| **Dispeceri / operator (Tursib)** | Să vadă unde apar convoaiele și cât de neregulate sunt intervalele; să evalueze politici de holding | REQ-F-18…F-22, REQ-N-13 |
+| **Dispeceri / operator (Tursib)** | Să vadă unde apar convoaiele și cât de neregulate sunt intervalele; să evalueze politici de holding | REQ-F-18…F-22, F-26, REQ-N-13 |
 | **Administratori ai aplicației** | Să gestioneze linii, stații, utilizatori, importul GTFS; să vadă statistici și istoricul | REQ-F-08, F-09, F-12, REQ-N-08, N-24 |
 | **Coordonatorul științific (master/licență)** | Rigurozitate de inginerie de sistem: cerințe, arhitectură, decizii, trasabilitate, rezultate reproductibile | REQ-N-13, N-14, documentația din `docs/` |
 | **Dezvoltatorul / autorul** | Să poată evolua, testa și demonstra sistemul fără infrastructură costisitoare | REQ-N-14, N-16, N-21 |
@@ -43,7 +43,7 @@ simulat.
 | **Platforme de găzduire (Vercel, Render, Supabase, Firebase)** | Limite de plan gratuit: fără broker, memorie limitată | REQ-N-16, N-02 |
 
 Parte interesată **fără acces direct în proiect**: șoferii (nu primesc comenzi de holding; controlul pe
-flota reală e în afara scopului, ADR-010).
+flota reală e în afara scopului, ADR-010; bucla din ADR-013 comandă doar flota simulată).
 
 ## 3. Convenții
 
@@ -109,7 +109,12 @@ flota reală e în afara scopului, ADR-010).
 | REQ-F-22 | O consolă pentru dispecer arată graficul Marey (timp–distanță), tabelul de headway-uri, lista de bunching și permite rularea de scenarii. | Should | Prezentarea rezultatelor către operator. | parțial: graficul Marey, tabelul de headway-uri și lista de episoade sunt implementate în `/admin/dispatcher`; rularea de scenarii din consolă nu |
 | REQ-F-24 | Un adaptor opțional face polling la sursa reală (Thoreb) și republică pozițiile pe MQTT, doar cu acordul scris al Tursib/Thoreb. | Won't (acum) | Sistemul rulează pe poziții simulate; ADR-005 interzice ocolirea controlului de acces. | planificat (condiționat de acord) |
 
-Control în bucla închisă pe flota reală (comenzi către șoferi) este în afara scopului (ADR-010).
+| ID | Cerință | Prioritate | Rațiune | Stare |
+|---|---|---|---|---|
+| REQ-F-26 | Cu `Control:Enabled` (oprit implicit), twin-ul decide la stațiile de control, cu politicile de holding, cât să aștepte un autobuz, trimite sfatul prin MQTT, simulatorul îl aplică și răspunde, iar consola dispecerului arată sfatul și starea lui (trimis, aplicat, expirat). | Should | Închide bucla: rezultatul experimentelor aplicat pe fluxul live. | implementat (ADR-013), testat în proces; netestat cap-coadă pe brokeri și fără măsurare a efectului |
+
+Control în bucla închisă pe flota reală (comenzi către șoferi) este în afara scopului (ADR-010); bucla
+din REQ-F-26 comandă doar flota simulată.
 
 ## 5. Cerințe nefuncționale
 
