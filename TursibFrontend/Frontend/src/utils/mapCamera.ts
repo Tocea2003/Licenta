@@ -12,6 +12,24 @@ export interface Insets {
 
 export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 }
 
+/** Panoul cu pașii călătoriei (assets/trip-panel.css): în stânga pe desktop, jos pe telefon. */
+const TRIP_PANEL_RIGHT_PX = 72 + 360
+const TRIP_PANEL_PHONE_SHARE = 0.65
+
+/** Marginile pentru `fitBounds`, ca traseul să nu ajungă sub panoul călătoriei. */
+export function tripFitPadding(width: number, height: number, phone: boolean) {
+  const paddingTopLeft: [number, number] = [32, 40]
+  const paddingBottomRight: [number, number] = [32, 40]
+  if (phone) {
+    // Rămân mereu cel puțin 160px de hartă în care să se vadă traseul
+    paddingBottomRight[1] = Math.round(Math.max(40, Math.min(height * TRIP_PANEL_PHONE_SHARE + 76, height - 200)))
+  } else {
+    paddingTopLeft[0] = Math.round(Math.max(32, Math.min(TRIP_PANEL_RIGHT_PX + 24, width - 320)))
+    paddingBottomRight[0] = 80 // controalele din dreapta
+  }
+  return { paddingTopLeft, paddingBottomRight }
+}
+
 /** Cu cât trebuie mutat centrul hărții (px) ca un punct să ajungă în mijlocul porțiunii vizibile. */
 export function centerShift(insets: Insets): { x: number; y: number } {
   return { x: (insets.right - insets.left) / 2, y: (insets.bottom - insets.top) / 2 }

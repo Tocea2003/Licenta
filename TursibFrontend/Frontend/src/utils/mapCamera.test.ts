@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { centerShift, shapeCoversStops, visibleLabels, type LabelCandidate } from './mapCamera'
+import { tripFitPadding, centerShift, shapeCoversStops, visibleLabels, type LabelCandidate } from './mapCamera'
 
 describe('centerShift', () => {
   it('moves the centre towards the covered side', () => {
@@ -33,5 +33,23 @@ describe('shapeCoversStops', () => {
   it('rejects a shape that misses a stop', () => {
     expect(shapeCoversStops(shape, [{ latitude: 45.795, longitude: 24.16 }])).toBe(false)
     expect(shapeCoversStops([], [])).toBe(false)
+  })
+})
+
+describe('tripFitPadding', () => {
+  it('leaves room for the trip panel on the left on desktop', () => {
+    const { paddingTopLeft, paddingBottomRight } = tripFitPadding(1100, 700, false)
+    expect(paddingTopLeft[0]).toBeGreaterThanOrEqual(432)
+    expect(paddingBottomRight[1]).toBeLessThan(100)
+  })
+
+  it('keeps some map visible in a narrow window', () => {
+    expect(tripFitPadding(500, 700, false).paddingTopLeft[0]).toBe(180)
+  })
+
+  it('leaves room for the bottom panel on phones', () => {
+    const { paddingTopLeft, paddingBottomRight } = tripFitPadding(375, 800, true)
+    expect(paddingTopLeft[0]).toBe(32)
+    expect(paddingBottomRight[1]).toBe(596)
   })
 })

@@ -666,7 +666,7 @@ import { loadRoutePath, useRouteLayer } from '@/composables/useRouteLayer'
 import { useBusSelection } from '@/composables/useBusSelection'
 import { useTimetableBuses } from '@/composables/useTimetableBuses'
 import { busCardModel, remainingEta, updatedText } from '@/utils/busCard'
-import { NO_INSETS, type Insets } from '@/utils/mapCamera'
+import { NO_INSETS, tripFitPadding, type Insets } from '@/utils/mapCamera'
 import { useMediaQuery, PHONE_QUERY } from '@/composables/useMediaQuery'
 import { useHomeLocation } from '@/composables/useHomeLocation'
 import { useFavoriteLines } from '@/composables/useFavoriteLines'
@@ -1091,6 +1091,14 @@ const selection = useBusSelection({
   insets: () => cameraInsets(),
   onLost: () => showToast(t('liveBusGone'), 'info')
 })
+
+/** Încadrează o călătorie în porțiunea de hartă neacoperită de panoul cu pașii ei. */
+const fitTrip = (bounds: L.LatLngBounds) => {
+  const target = leaflet.value
+  if (!target) return
+  const size = target.getSize()
+  target.fitBounds(bounds, tripFitPadding(size.x, size.y, isPhone.value))
+}
 
 /** Cât acoperă cardul (sus) și panoul cu bara de jos pe telefon. */
 const cameraInsets = (): Insets => {
@@ -1829,7 +1837,7 @@ const handleWalkingDirectionsRequested = (
   )
   
   if (map.value?.leafletObject) {
-    map.value.leafletObject.fitBounds(bounds, { padding: [50, 50] })
+    fitTrip(bounds)
   }
 }
 
@@ -2160,7 +2168,7 @@ const handleAlternativeRouteSelected = async (route: any) => {
 
       if (actualWalkingPath.value.length > 0) {
         const bounds = L.latLngBounds(actualWalkingPath.value)
-        map.value?.leafletObject?.fitBounds(bounds, { padding: [50, 50] })
+        fitTrip(bounds)
       }
     }
     return
@@ -2225,7 +2233,7 @@ const handleAlternativeRouteSelected = async (route: any) => {
       // Centrează harta pe traseu complet
       if (completeRoutePath.value.length > 0) {
         const bounds = L.latLngBounds(completeRoutePath.value)
-        map.value?.leafletObject?.fitBounds(bounds, { padding: [50, 50] })
+        fitTrip(bounds)
       }
       
     } catch {
@@ -2313,7 +2321,7 @@ const handleAlternativeRouteSelected = async (route: any) => {
 
       if (completeRoutePath.value.length > 0) {
         const bounds = L.latLngBounds(completeRoutePath.value)
-        map.value?.leafletObject?.fitBounds(bounds, { padding: [50, 50] })
+        fitTrip(bounds)
       }
     } catch {
     }
@@ -2535,7 +2543,7 @@ const handleMultimodalRouteRequested = async (
     bounds.extend([destination.lat, destination.lon])
     
     if (map.value?.leafletObject) {
-      map.value.leafletObject.fitBounds(bounds, { padding: [100, 100] })
+      fitTrip(bounds)
     }
   } else {
     showToast(t('noRouteToDestination'), 'error')
@@ -2894,7 +2902,7 @@ watch(() => props.tripPlan, async (plan) => {
   // Fit bounds
   if (allPoints.length > 0 && map.value?.leafletObject) {
     const bounds = L.latLngBounds(allPoints)
-    map.value.leafletObject.fitBounds(bounds, { padding: [60, 60] })
+    fitTrip(bounds)
   }
 }, { deep: true })
 
