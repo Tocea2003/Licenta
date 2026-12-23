@@ -52,6 +52,10 @@ npx eslint .
 npx vite build
 ```
 
+### Mobile apps (Capacitor)
+
+`android/` and `ios/` wrap the built web app, so rebuild and sync after any frontend change: `VITE_API_URL=<api> npx vite build && npx cap sync`. For a local backend: the iOS Simulator reaches `http://localhost:5022` directly; on the Android emulator run `adb reverse tcp:5022 tcp:5022` (cleartext HTTP is allowed only by the debug manifest). The Android build needs JDK 21 and SDK 36: `JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home sh ./gradlew assembleDebug` inside `android/`, with `sdk.dir` in the untracked `local.properties`. `MainActivity` maps the Android Back button to the web history.
+
 CI (`.github/workflows/ci.yml`) runs backend tests, the simulator build, frontend lint/type-check/tests/build and Docker image builds on PRs and pushes to `main`. Lint must have 0 errors; `no-explicit-any` is only a warning until `MapView.vue` is fully typed.
 
 ## Backend architecture
