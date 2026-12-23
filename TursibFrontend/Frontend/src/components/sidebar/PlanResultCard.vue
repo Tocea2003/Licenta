@@ -1,106 +1,178 @@
 <script setup lang="ts">
-// O variantă de călătorie: ore și durată sus, liniile la mijloc, pașii când e selectată.
+// O variantă de călătorie: ore mari și durată, banda cu porțiunile, pașii când e deschisă.
 import { computed } from 'vue'
-import { ArrowRight, ChevronRight, Footprints, MapPinned } from 'lucide-vue-next'
+import { ArrowRight, ChevronRight, Footprints, MapPinned, Star } from 'lucide-vue-next'
 import { useLanguage } from '@/composables/useLanguage'
+import {
+  countForm, formatClock, formatDay, isSameDay, minutesBetween, stopsRidden, type TripLeg
+} from '@/utils/tripPlan'
 import type { PlanResult } from '@/components/Sidebar.vue'
 
 const props = defineProps<{
   result: PlanResult
   selected: boolean
-  best: boolean
+  expanded: boolean
+  fastest: boolean
+  /** Ora de pe ceas, ca „pleacă în N min” să nu îmbătrânească. */
+  now: number
+  canSave: boolean
+  saved: boolean
 }>()
 
 defineEmits<{
   select: []
   showMap: []
+  save: []
 }>()
 
 const { t } = useLanguage()
 
-/** Durata din orele "HH:MM" (trece peste miezul nopții). */
-const duration = computed(() => {
-  const toMin = (hhmm: string) => {
-    const [h, m] = hhmm.split(':').map(Number)
-    return (h ?? 0) * 60 + (m ?? 0)
+const duration = computed(() => minutesBetween(props.result.departureAt, props.result.arrivalAt))
+
+/** Numărătoarea există doar pentru curse din orar care pleacă în ora următoare. */
+const countdown = computed(() => {
+  if (props.result.estimated) return ''
+  const minutes = minutesBetween(props.now, props.result.departureAt)
+  if (minutes < 0) return t('tripDeparted')
+  if (minutes === 0) return t('tripLeaveNow')
+  return minutes <= 60 ? t('tripLeaveIn', 'tripLeaveIn', { n: minutes }) : ''
+})
+
+const day = computed(() => isSameDay(props.now, props.result.departureAt) ? '' : formatDay(props.result.departureAt))
+
+/** Banda: mers (punctat), autobuz (culoarea liniei), așteptare (plin, neutru). */
+const strip = computed(() => {
+  const parts: { kind: 'walk' | 'bus' | 'wait'; minutes: number; color?: string }[] = []
+  let previousEnd: number | undefined
+  for (const leg of props.result.legs) {
+    if (previousEnd !== undefined && leg.start !== undefined && leg.start > previousEnd) {
+      parts.push({ kind: 'wait', minutes: minutesBetween(previousEnd, leg.start) })
+    }
+    parts.push({ kind: leg.type, minutes: Math.max(1, leg.minutes ?? 1), color: leg.color })
+    previousEnd = leg.end
   }
-  let minutes = toMin(props.result.arrivalTime) - toMin(props.result.departureTime)
-  if (minutes < 0) minutes += 24 * 60
-  return `${minutes} min`
+  return parts
 })
 
-const transferStops = computed(() => {
-  const stops = props.result.busSegments
-    .slice(0, -1)
-    .map(segment => segment.endStationName)
-    .filter(Boolean)
-  return stops.length ? stops.join(' → ') : (props.result.transferStation?.name ?? '')
+const busLegs = computed(() => props.result.legs.filter(leg => leg.type === 'bus'))
+
+const boarding = computed(() => busLegs.value[0])
+
+const summary = computed(() => {
+  if (busLegs.value.length > 1) {
+    return `${t('tripChangeAt')} ${busLegs.value.slice(0, -1).map(leg => leg.toName).join(', ')}`
+  }
+  const start = boarding.value?.start
+  const from = `${t('tripFrom')} ${props.result.boardingStation.name}`
+  return start === undefined ? from : `${t('tripBusAt')} ${formatClock(start)} ${from}`
 })
 
-const transferCount = computed(() => {
-  const count = props.result.busSegments.length - 1
-  return `${count} ${count === 1 ? t('transferLabel') : t('transfersPlural')}`
-})
+const stopsText = (leg: TripLeg) => {
+  const count = stopsRidden(leg.stationCount ?? 0)
+  return t(`tripStops${countForm(count)}`, 'tripStops', { n: count })
+}
 
-const startsIn = computed(() =>
-  props.result.minutesUntil <= 0 ? t('now') : t('inMinutes', 'in {n} min', { n: props.result.minutesUntil }))
+/** Rândurile pașilor: ora (sau durata, când nu există orar) și ce faci. */
+const steps = computed(() => {
+  const rows: { time: string; text: string; place: string; extra?: string; strong?: boolean }[] = []
+  const when = (value: number | undefined, leg?: TripLeg) =>
+    value !== undefined ? formatClock(value) : leg?.minutes ? `${leg.minutes} min` : ''
+
+  props.result.legs.forEach(leg => {
+    if (leg.type === 'walk') {
+      rows.push({
+        time: when(leg.start, leg),
+        text: t('tripWalkTo', 'tripWalkTo', { n: leg.minutes ?? 0 }),
+        place: leg.toName
+      })
+      return
+    }
+    rows.push({
+      time: when(leg.start, leg),
+      text: `${t('tripLine')} ${leg.routeNumber} ${t('tripFrom')}`,
+      place: leg.fromName,
+      extra: stopsText(leg),
+      strong: true
+    })
+    rows.push({ time: when(leg.end), text: t('tripGetOffAt'), place: leg.toName, strong: true })
+  })
+  rows.push({
+    time: formatClock(props.result.arrivalAt),
+    text: t('tripArriveAt'),
+    place: props.result.destName
+  })
+  return rows
+})
 </script>
 
 <template>
-  <article class="result-card" :class="{ selected }">
+  <article class="result-card" :class="{ selected: expanded }">
     <button type="button" class="result-main" :aria-pressed="selected" @click="$emit('select')">
-      <span class="result-top">
-        <span v-if="result.minutesUntil <= 15" class="live-badge">{{ startsIn }}</span>
-        <span v-else class="result-when">{{ startsIn }}</span>
-        <span v-if="best" class="result-tag">{{ t('fastest') }}</span>
+      <span v-if="countdown || day || result.estimated || fastest" class="result-top">
+        <span v-if="countdown" class="chip">{{ countdown }}</span>
+        <span v-else-if="day" class="chip">{{ day }}</span>
+        <span v-if="result.estimated" class="chip chip--estimate">{{ t('tripEstimated') }}</span>
+        <span v-if="fastest" class="result-tag">{{ t('fastest') }}</span>
       </span>
 
       <span class="result-times">
         <span class="time">{{ result.departureTime }}</span>
         <ArrowRight :size="18" class="time-arrow" aria-hidden="true" />
         <span class="time">{{ result.arrivalTime }}</span>
-        <span class="duration">{{ duration }}</span>
+        <span class="duration">{{ duration }} min</span>
+      </span>
+
+      <span class="result-strip" aria-hidden="true">
+        <span
+          v-for="(part, index) in strip"
+          :key="index"
+          class="strip-part"
+          :class="`strip-part--${part.kind}`"
+          :style="{ flexGrow: part.minutes, background: part.kind === 'bus' ? part.color : undefined }"
+        ></span>
       </span>
 
       <span class="result-legs">
-        <template v-if="result.walkToStartMinutes">
-          <span class="leg-walk"><Footprints :size="15" aria-hidden="true" />{{ result.walkToStartMinutes }}</span>
-          <ChevronRight :size="14" class="leg-sep" aria-hidden="true" />
+        <template v-for="(leg, index) in result.legs" :key="index">
+          <ChevronRight v-if="index > 0" :size="14" class="leg-sep" aria-hidden="true" />
+          <span v-if="leg.type === 'walk'" class="leg-walk">
+            <Footprints :size="15" aria-hidden="true" />{{ leg.minutes }}
+            <span class="sr-only">{{ t('tripMinutesOnFoot') }}</span>
+          </span>
+          <span v-else class="line-pill" :style="{ background: leg.color }">{{ leg.routeNumber }}</span>
         </template>
-        <span v-if="result.type === 'direct'" class="line-pill" :style="{ background: result.route1Color }">{{ result.route1Number }}</span>
-        <template v-else>
-          <template v-for="(segment, index) in result.busSegments" :key="`${segment.routeId}-${index}`">
-            <span class="line-pill" :style="{ background: segment.color }">{{ segment.routeNumber }}</span>
-            <ChevronRight v-if="index < result.busSegments.length - 1" :size="14" class="leg-sep" aria-hidden="true" />
-          </template>
-        </template>
-        <template v-if="result.walkToEndMinutes">
-          <ChevronRight :size="14" class="leg-sep" aria-hidden="true" />
-          <span class="leg-walk"><Footprints :size="15" aria-hidden="true" />{{ result.walkToEndMinutes }}</span>
-        </template>
-      </span>
-
-      <span class="result-meta">
-        <template v-if="result.type === 'transfer'">{{ transferCount }} · {{ transferStops }}</template>
-        <template v-else>{{ t('directRoute') }} · {{ result.stationsBetween }} {{ t('stations') }}</template>
+        <span class="result-meta">{{ summary }}</span>
       </span>
     </button>
 
-    <div v-if="selected" class="result-details">
+    <div v-if="expanded" class="result-details">
       <ol class="result-steps">
-        <li v-if="result.walkToStartMinutes" class="step step--walk">
-          {{ t('walkToStation') }} <strong>{{ result.boardingStation.name }}</strong> ({{ result.walkToStartMinutes }} {{ t('minutes') }}).
-        </li>
-        <li class="step">{{ t('planBoardAt') }} <strong>{{ result.boardingStation.name }}</strong></li>
-        <li class="step">{{ t('planAlightAt') }} <strong>{{ result.alightingStation.name }}</strong></li>
-        <li v-if="result.walkToEndMinutes" class="step step--walk">
-          {{ t('afterAlightingAt') }} <strong>{{ result.alightingStation.name }}</strong>, {{ t('walkMore') }} {{ result.walkToEndMinutes }} {{ t('minutes') }} {{ t('toDestination') }}
+        <li v-for="(step, index) in steps" :key="index">
+          <span class="step-time" :class="{ 'step-time--strong': step.strong }">{{ step.time }}</span>
+          <span>
+            {{ step.text }} <strong>{{ step.place }}</strong>
+            <span v-if="step.extra" class="step-extra"> · {{ step.extra }}</span>
+          </span>
         </li>
       </ol>
-      <button type="button" class="map-btn" @click="$emit('showMap')">
-        <MapPinned :size="18" aria-hidden="true" />
-        {{ t('planShowOnMap') }}
-      </button>
+
+      <div class="result-actions">
+        <button type="button" class="map-btn" @click="$emit('showMap')">
+          <MapPinned :size="18" aria-hidden="true" />
+          {{ t('planShowOnMap') }}
+        </button>
+        <button
+          v-if="canSave"
+          type="button"
+          class="save-btn"
+          :disabled="saved"
+          :aria-label="saved ? t('tripDestinationSaved') : t('tripSaveDestination')"
+          :title="saved ? t('tripDestinationSaved') : t('tripSaveDestination')"
+          @click="$emit('save')"
+        >
+          <Star :size="18" :fill="saved ? 'currentColor' : 'none'" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   </article>
 </template>
@@ -108,30 +180,27 @@ const startsIn = computed(() =>
 <style scoped>
 .result-card {
   border: 1px solid var(--border-primary);
-  border-radius: var(--radius-lg);
+  border-radius: 16px;
   background: var(--bg-primary);
-  box-shadow: var(--shadow-xs);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .result-card:hover {
   border-color: var(--border-secondary);
-  box-shadow: var(--shadow-sm);
 }
 
 .result-card.selected {
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 0 1px var(--accent-primary), var(--shadow-md);
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--text-primary), var(--shadow-sm);
 }
 
 .result-main {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  padding: 14px 16px;
+  padding: 16px;
   border: none;
-  border-radius: var(--radius-lg);
+  border-radius: 16px;
   background: transparent;
   color: var(--text-primary);
   font: inherit;
@@ -140,44 +209,53 @@ const startsIn = computed(() =>
 }
 
 .result-main:focus-visible,
-.map-btn:focus-visible {
+.map-btn:focus-visible,
+.save-btn:focus-visible {
   outline: none;
   box-shadow: var(--ring-focus);
 }
 
 .result-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
-.result-when {
-  font-size: 13px;
-  font-weight: var(--fw-semibold);
+/* Din orar, nu live: fără galbenul rezervat datelor live */
+.chip {
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  font-size: 12px;
+  font-weight: var(--fw-bold);
+}
+
+.chip--estimate {
+  border: 1px dashed var(--border-secondary);
+  background: transparent;
   color: var(--text-secondary);
 }
 
 .result-tag {
   margin-left: auto;
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-  background: var(--color-success-soft);
   color: var(--color-success);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: var(--fw-bold);
 }
 
 .result-times {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .time {
   font-family: var(--font-display);
-  font-size: 26px;
-  font-weight: var(--fw-heavy);
+  font-size: 28px;
+  font-weight: var(--fw-bold);
   line-height: 1.1;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -190,12 +268,29 @@ const startsIn = computed(() =>
 
 .duration {
   margin-left: auto;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-tertiary);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: var(--fw-bold);
   white-space: nowrap;
+}
+
+.result-strip {
+  display: flex;
+  gap: 3px;
+  height: 8px;
+}
+
+.strip-part {
+  flex-basis: 0;
+  min-width: 8px;
+  border-radius: 4px;
+}
+
+.strip-part--walk {
+  background: repeating-linear-gradient(90deg, var(--text-tertiary) 0 4px, transparent 4px 7px);
+}
+
+.strip-part--wait {
+  background: var(--border-primary);
 }
 
 .result-legs {
@@ -219,8 +314,11 @@ const startsIn = computed(() =>
 }
 
 .result-meta {
+  margin-left: auto;
+  min-width: 0;
   font-size: 13px;
   color: var(--text-secondary);
+  text-align: right;
 }
 
 .result-details {
@@ -228,7 +326,7 @@ const startsIn = computed(() =>
   flex-direction: column;
   gap: 12px;
   margin: 0 16px;
-  padding: 12px 0 14px;
+  padding: 12px 0 16px;
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -238,67 +336,84 @@ const startsIn = computed(() =>
   padding: 0;
   display: flex;
   flex-direction: column;
-}
-
-.step {
-  position: relative;
-  padding: 0 0 10px 22px;
+  gap: 10px;
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
-.step:last-child {
-  padding-bottom: 0;
+.result-steps li {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
 }
 
-.step::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 5px;
-  width: 10px;
-  height: 10px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  border: 2px solid var(--text-primary);
-  background: var(--bg-primary);
+.step-time {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.step:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: 6px;
-  top: 17px;
-  bottom: -3px;
-  width: 2px;
-  background: var(--border-primary);
+.step-time--strong {
+  color: var(--text-primary);
+  font-weight: var(--fw-bold);
 }
 
-.step--walk::before {
-  border-style: dotted;
-  border-color: var(--text-secondary);
+.step-extra {
+  color: var(--text-secondary);
 }
 
-/* Pe telefon panoul acoperă harta: buton ca s-o dezvăluie */
+.result-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .map-btn {
-  display: none;
+  flex: 1;
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   min-height: 44px;
   border: none;
   border-radius: var(--radius-md);
-  background: var(--accent-primary-soft);
-  color: var(--accent-primary);
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: var(--fw-bold);
   cursor: pointer;
 }
 
-@media (max-width: 767px) {
-  .map-btn {
-    display: flex;
-  }
+.map-btn:hover {
+  background: var(--accent-primary-hover);
+}
+
+.save-btn {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.save-btn:disabled {
+  color: var(--accent-primary);
+  cursor: default;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 </style>
