@@ -21,6 +21,9 @@ namespace TursibBackend.Controllers
         private readonly ReferenceDataCache _referenceCache;
         private readonly ServiceClock _clock;
         private const int CACHE_DURATION_MINUTES = 30;
+        private const int SecondsPerDay = 24 * 3600;
+        /// <summary>How much of tomorrow's timetable a board opened before midnight needs.</summary>
+        private const int TomorrowUntilSec = 4 * 3600;
 
         public StationsController(ApplicationDbContext context, IMemoryCache cache, ILogger<StationsController> logger, ReferenceDataCache referenceCache, ServiceClock clock)
         {
@@ -160,18 +163,41 @@ namespace TursibBackend.Controllers
                 return NotFound(new { message = $"Stația cu ID-ul {id} nu a fost găsită." });
             }
 
+            // Without calendar data for today every trip counts, on each of the three days alike
+            var filtered = await HasCalendarForAsync(today);
+
+            // Yesterday's trips still running after midnight, today's, and tomorrow's first ones
+            var schedule = new List<StationScheduleEntry>();
+            schedule.AddRange((await DayScheduleAsync(id, today.AddDays(-1), filtered))
+                .Where(e => GtfsTime.ParseSeconds(e.DepartureTime) >= SecondsPerDay));
+            schedule.AddRange(await DayScheduleAsync(id, today, filtered));
+            schedule.AddRange((await DayScheduleAsync(id, today.AddDays(1), filtered))
+                .Where(e => GtfsTime.ParseSeconds(e.DepartureTime) is >= 0 and < TomorrowUntilSec));
+
+            _cache.Set(cacheKey, schedule, _referenceCache.EntryOptions(TimeSpan.FromMinutes(CACHE_DURATION_MINUTES)));
+
+            stopwatch.Stop();
+            _logger.LogInformation("📊 Station {StationId} schedule loaded from DB - Response time: {ElapsedMs}ms, Count: {Count}", 
+                id, stopwatch.ElapsedMilliseconds, schedule.Count);
+
+            return Ok(schedule);
+        }
+
+        /// <summary>The stop times at a station on one service day.</summary>
+        private async Task<List<StationScheduleEntry>> DayScheduleAsync(int stationId, DateOnly date, bool filtered)
+        {
             var trips = _context.Trips.AsNoTracking();
-            if (await HasCalendarForAsync(today))
+            if (filtered)
             {
-                var active = await ServiceCalendarQuery.ActiveServiceIdsAsync(_context, today);
+                var active = await ServiceCalendarQuery.ActiveServiceIdsAsync(_context, date);
                 trips = trips.Where(t => t.ServiceId != null && active.Contains(t.ServiceId));
             }
 
-            var schedule = await (
+            var entries = await (
                 from st in _context.StopTimes.AsNoTracking()
                 join t in trips on st.TripId equals t.TripId
                 join r in _context.Routes.AsNoTracking() on t.RouteId equals r.Id
-                where st.StopId == id
+                where st.StopId == stationId
                 orderby r.RouteNumber, t.DirectionId, st.DepartureTime
                 select new StationScheduleEntry
                 {
@@ -185,13 +211,10 @@ namespace TursibBackend.Controllers
                     DepartureTime = st.DepartureTime
                 }).ToListAsync();
 
-            _cache.Set(cacheKey, schedule, _referenceCache.EntryOptions(TimeSpan.FromMinutes(CACHE_DURATION_MINUTES)));
-
-            stopwatch.Stop();
-            _logger.LogInformation("📊 Station {StationId} schedule loaded from DB - Response time: {ElapsedMs}ms, Count: {Count}", 
-                id, stopwatch.ElapsedMilliseconds, schedule.Count);
-
-            return Ok(schedule);
+            var serviceDate = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var entry in entries)
+                entry.ServiceDate = serviceDate;
+            return entries;
         }
 
         /// <summary>
@@ -218,5 +241,7 @@ namespace TursibBackend.Controllers
         public int DirectionId { get; set; }
         public string ArrivalTime { get; set; } = string.Empty;
         public string DepartureTime { get; set; } = string.Empty;
+        /// <summary>The service day ("yyyy-MM-dd") the two times count from; they may pass 24:00.</summary>
+        public string ServiceDate { get; set; } = string.Empty;
     }
 }

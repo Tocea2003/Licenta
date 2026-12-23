@@ -38,7 +38,7 @@ const entry = (departureTime: string, routeId: number, direction: string) => ({
 describe('station board', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 23, 20, 50, 0))
+    vi.setSystemTime(new Date('2026-12-23T20:50:00+02:00'))
     api.getStation.mockResolvedValue({ id: 5, name: 'Piața Cibin', latitude: 45.8, longitude: 24.15 })
     api.getStationRoutes.mockResolvedValue([{ id: 1, routeNumber: '1', name: 'Linia 1', color: '#d2283e' }])
     api.getStationSchedule.mockResolvedValue([entry('21:04:00', 1, 'Hornbach'), entry('21:10:00', 2, 'Gară'), entry('06:00:00', 2, 'Gară')])

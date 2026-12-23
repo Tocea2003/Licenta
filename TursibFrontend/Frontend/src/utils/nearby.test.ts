@@ -8,7 +8,6 @@ import {
   mergeDepartures,
   nearbyStops,
   scheduledDepartures,
-  sibiuMinutes,
   walkMinutes,
 } from '@/utils/nearby'
 
@@ -54,20 +53,15 @@ describe('distance text', () => {
   })
 })
 
-describe('sibiuMinutes', () => {
-  it('reads the clock in Sibiu, not on the device', () => {
-    expect(sibiuMinutes(Date.parse('2026-12-23T18:52:40Z'))).toBe(20 * 60 + 52)
-    expect(sibiuMinutes(Date.parse('2026-07-23T21:05:00Z'))).toBe(5)
-  })
-})
-
 describe('scheduledDepartures', () => {
-  const at = (hours: number, minutes: number) => hours * 60 + minutes
+  // ora din Sibiu, iarna (UTC+2)
+  const at = (time: string, date = '2026-12-23') => Date.parse(`${date}T${time}:00+02:00`)
+  const on = (serviceDate: string, routeId: number, time: string) => ({ ...entry(routeId, time), serviceDate })
 
   it('takes the next departure of each line', () => {
     const departures = scheduledDepartures(
       [entry(1, '20:40:00'), entry(1, '20:55:00'), entry(1, '21:10:00'), entry(2, '21:05:00')],
-      at(20, 52),
+      at('20:52'),
       meta,
     )
     expect(departures.map(d => [d.routeId, d.inMinutes, d.clock, d.live])).toEqual([
@@ -77,12 +71,26 @@ describe('scheduledDepartures', () => {
   })
 
   it('handles trips past midnight, from yesterday and for tomorrow', () => {
-    expect(scheduledDepartures([entry(1, '24:20:00')], at(0, 10), meta)[0]?.inMinutes).toBe(10)
-    expect(scheduledDepartures([entry(1, '00:15:00')], at(23, 55), meta)[0]?.inMinutes).toBe(20)
+    const [yesterday] = scheduledDepartures([on('2026-12-22', 1, '24:20:00')], at('00:10'), meta)
+    expect([yesterday?.inMinutes, yesterday?.clock]).toEqual([10, '00:20'])
+    expect(scheduledDepartures([on('2026-12-24', 1, '00:15:00')], at('23:55'), meta)[0]?.inMinutes).toBe(20)
+  })
+
+  it('does not take tonight\'s after-midnight trip for one that leaves in a few minutes', () => {
+    expect(scheduledDepartures([on('2026-12-23', 1, '24:20:00')], at('00:10'), meta)).toEqual([])
+  })
+
+  it('counts real minutes across the clock change', () => {
+    const [departure] = scheduledDepartures(
+      [on('2027-03-28', 1, '05:00:00')],
+      Date.parse('2027-03-28T02:30:00+02:00'),
+      meta,
+    )
+    expect(departure?.inMinutes).toBe(90)
   })
 
   it('ignores departures beyond the window', () => {
-    expect(scheduledDepartures([entry(1, '12:00:00')], at(20, 0), meta)).toEqual([])
+    expect(scheduledDepartures([entry(1, '12:00:00')], at('20:00'), meta)).toEqual([])
   })
 })
 

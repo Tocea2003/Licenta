@@ -309,7 +309,7 @@
             <label class="field field--compact">
               <span class="field-text">
                 <span class="field-label">{{ t('date') }}</span>
-                <input v-model="planDate" type="date" class="field-input" />
+                <input v-model="planDate" type="date" class="field-input" @input="planDatePicked = true" />
               </span>
             </label>
             <label v-if="planMode !== 'leaveNow'" class="field field--compact">
@@ -424,6 +424,7 @@ import { tripRequest, type TripPlace } from '@/composables/tripRequest'
 import { planShortcuts, type Shortcut } from '@/utils/planShortcuts'
 import { normalizeSearch } from '@/utils/searchText'
 import { upcomingDepartures } from '@/utils/stationBoard'
+import { bucharestClock } from '@/utils/timetablePositions'
 import '@/assets/motion.css'
 import { selectedTrip } from '@/components/sidebar/selectedTrip'
 import { useFavorites } from '@/composables/useFavorites'
@@ -620,6 +621,11 @@ const scheduleETAs = computed<Departure[]>(() => {
     .map(departure => ({ ...departure, countdown: Math.floor((departure.arrivalTime - now) / 1000) }))
 })
 
+// Orarul primit e al unei zile: când se schimbă data, tabela deschisă îl cere pe cel nou
+watch(() => bucharestClock(coarseNow.value).date, () => {
+  if (selectedScheduleStation.value) void refreshSchedule(selectedScheduleStation.value)
+})
+
 /** Anulează răspunsul în zbor și golește tabela. */
 const resetSchedule = () => {
   scheduleRequest++
@@ -780,9 +786,11 @@ export interface PlanResult {
 
 const planOriginQuery   = ref('')
 const planDestQuery     = ref('')
-const planTime          = ref(new Date().toTimeString().substring(0, 5))
+const planTime          = ref(formatWallClock(toWallClock(new Date())))
 const localDay = () => new Date(toWallClock(new Date())).toISOString().slice(0, 10)
 const planDate          = ref(localDay()) // Data selectată (azi implicit)
+/** Cât timp utilizatorul n-a ales o dată, după miezul nopții trecem la ziua nouă. */
+const planDatePicked     = ref(false)
 const planMode           = ref<'leaveNow' | 'departAt' | 'arriveBy'>('leaveNow')
 const planOrigin        = ref<PlanLocation | null>(null)
 const planDest          = ref<PlanLocation | null>(null)
@@ -1070,6 +1078,7 @@ const searchRoutes = async () => {
     const origin = planOrigin.value!, dest = planDest.value!
     const now = toWallClock(new Date())
     tickClock()
+    if (!planDatePicked.value) planDate.value = localDay()
     canSaveDestination.value = Boolean(localStorage.getItem('token'))
     const clockTime = planMode.value === 'leaveNow' ? formatWallClock(now) : planTime.value
     // Nu pleci înainte de (departAt) / nu ajungi după (arriveBy) această oră
@@ -1275,7 +1284,7 @@ const searchRoutes = async () => {
       if (routeKeys.size >= 6) break
     }
 
-    const results = pickResults(candidates)
+    const results = pickResults(candidates, { latest: mode === 'arriveBy' })
     if (superseded()) return
     planResults.value = results
     if (!results.length && serverFailed) {

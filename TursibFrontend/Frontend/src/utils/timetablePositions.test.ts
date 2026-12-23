@@ -3,6 +3,7 @@ import {
   bucharestClock,
   pointAt,
   prepareNetwork,
+  serviceDayStartMs,
   serviceSecAt,
   shiftDate,
   timetableVehicles,
@@ -40,6 +41,16 @@ describe('bucharestClock', () => {
   it('counts past 86400 for the previous service day', () => {
     expect(serviceSecAt(at('2026-12-24T00:10:00'), '2026-12-23')).toBe(86400 + 600)
     expect(shiftDate('2027-01-01', -1)).toBe('2026-12-31')
+  })
+})
+
+describe('serviceDayStartMs', () => {
+  it('is local midnight, except on the days the clocks change (GTFS: noon minus 12 h)', () => {
+    expect(serviceDayStartMs('2026-12-23')).toBe(Date.parse('2026-12-23T00:00:00+02:00'))
+    expect(serviceDayStartMs('2027-03-28')).toBe(Date.parse('2027-03-27T23:00:00+02:00'))
+    expect(serviceDayStartMs('2026-10-25')).toBe(Date.parse('2026-10-25T01:00:00+03:00'))
+    // 05:00 din orar e 05:00 pe ceas și în ziua schimbării
+    expect(serviceSecAt(Date.parse('2027-03-28T05:00:00+03:00'), '2027-03-28')).toBe(5 * 3600)
   })
 })
 
