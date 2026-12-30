@@ -24,6 +24,18 @@ namespace BusSimulator
                 Environment.ExitCode = await ExperimentCommand.RunAsync(args[1..]);
                 return;
             }
+            // Trains the reinforcement-learning holding policy and compares it with the classical ones.
+            if (args.Length > 0 && args[0].Equals("rl-experiment", StringComparison.OrdinalIgnoreCase))
+            {
+                Environment.ExitCode = await RlExperimentCommand.RunAsync(args[1..]);
+                return;
+            }
+            // What-if: a changed frequency, extra trips or a closed street against today's timetable.
+            if (args.Length > 0 && args[0].Equals("whatif", StringComparison.OrdinalIgnoreCase))
+            {
+                Environment.ExitCode = await WhatIfCommand.RunAsync(args[1..]);
+                return;
+            }
             // Offline comparison of recorded real positions with a simulation of the same hours.
             if (args.Length > 0 && args[0].Equals("validate", StringComparison.OrdinalIgnoreCase))
             {

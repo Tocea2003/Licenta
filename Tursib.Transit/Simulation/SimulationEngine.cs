@@ -422,7 +422,9 @@ public sealed class SimulationEngine
 
         var hold = _policy.HoldSeconds(new HoldingContext(
             v.VehicleId!, t.TripId, t.RouteId, t.DirectionId, stopIndex, stopId, arrSec, arrivalHeadway,
-            forward, backward, ScheduledHeadway(v, stopIndex, stopId), delaySec));
+            forward, backward, ScheduledHeadway(v, stopIndex, stopId), delaySec,
+            v.Pattern.ServedLengthM > 0 ? (v.Dist[stopIndex] - v.Dist[0]) / v.Pattern.ServedLengthM : 0,
+            FollowerGap(v), ScheduledFollowerGap(v, stopIndex, stopId)));
         if (!(hold > 0)) return 0;
 
         _holds.Add(new HoldRecord(v.VehicleId!, t.TripId, stopId, hold, readySec));
@@ -441,6 +443,32 @@ public sealed class SimulationEngine
         if (_leaderScheduledDep.TryGetValue(key, out var leaderDep) && leaderDep == dep) return 0;
         var i = Array.BinarySearch(_stopTimetable[key], dep);
         return i > 0 ? dep - _stopTimetable[key][i - 1] : 0;
+    }
+
+    /// <summary>Timetable gap to the next (later) scheduled departure from this stop; 0 for the last one.</summary>
+    private double ScheduledFollowerGap(Vehicle v, int stopIndex, int stopId)
+    {
+        var timetable = _stopTimetable[(v.Trip.RouteId, v.Trip.DirectionId, stopId)];
+        var i = Array.BinarySearch(timetable, v.Trip.DepSec[stopIndex]);
+        return i >= 0 && i + 1 < timetable.Length ? timetable[i + 1] - timetable[i] : 0;
+    }
+
+    /// <summary>
+    /// Gap to the next vehicle that starts later, at the last stop both have left; null while it has
+    /// not left its first stop, or when the two have no such stop in common.
+    /// </summary>
+    private static double? FollowerGap(Vehicle v)
+    {
+        var follower = v.Next;
+        while (follower is not null && follower.Trip.StartSec == v.Trip.StartSec) follower = follower.Next;
+        if (follower is null) return null;
+        for (var j = Math.Min(follower.Idx, follower.Pattern.StopCount - 1); j >= 0; j--)
+        {
+            if (double.IsNaN(follower.DepTimes[j])) continue;
+            var i = Array.IndexOf(v.Pattern.StopIds, follower.Pattern.StopIds[j]);
+            if (i >= 0 && !double.IsNaN(v.DepTimes[i])) return follower.DepTimes[j] - v.DepTimes[i];
+        }
+        return null;
     }
 
     /// <summary>
