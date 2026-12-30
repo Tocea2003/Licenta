@@ -107,6 +107,11 @@
         <ControlAdviceList :enabled="control.enabled" :policy="control.policy" :advice="advice" />
       </section>
     </template>
+
+    <section v-if="routeId !== null && !routesError" class="card control-card">
+      <h3 class="card-title">{{ t('whatIfTitle') }}</h3>
+      <WhatIfPanel :route-id="routeId" :direction-id="directionId" />
+    </section>
   </div>
 </template>
 
@@ -118,6 +123,7 @@ import MareyChart from '@/components/dispatch/MareyChart.vue'
 import HeadwayTable from '@/components/dispatch/HeadwayTable.vue'
 import BunchingEventsList from '@/components/dispatch/BunchingEventsList.vue'
 import ControlAdviceList from '@/components/dispatch/ControlAdviceList.vue'
+import WhatIfPanel from '@/components/dispatch/WhatIfPanel.vue'
 import { useLanguage } from '@/composables/useLanguage'
 import { usePolling } from '@/composables/usePolling'
 import { useRouteTwin } from '@/composables/useRouteTwin'

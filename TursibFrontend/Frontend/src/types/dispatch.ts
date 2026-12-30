@@ -150,3 +150,49 @@ export type Resource<T> =
   | { state: 'ok'; data: T }
   | { state: 'missing' }
   | { state: 'error'; message: string }
+
+/** Medie cu jumătatea intervalului de încredere de 95%; null când nu s-a putut măsura. */
+export interface Mean95 {
+  mean: number | null
+  ci95: number | null
+}
+
+export interface WhatIfLine {
+  date: string
+  stops: { id: number; name: string }[]
+}
+
+export interface WhatIfRequest {
+  routeId: number
+  directionId: number
+  from: string
+  to: string
+  headwaySec?: number
+  extraTrips?: number
+  closedFromStopId?: number
+  closedToStopId?: number
+  detourSec?: number
+}
+
+export interface WhatIfOutcome {
+  trips: number
+  peakBuses: number
+  vehicleKm: number
+  waitSec: Mean95
+  tripTimeSec: Mean95
+  headwayCv: Mean95
+  bunchingEpisodes: Mean95
+}
+
+/** Azi față de schimbare; diferențele sunt „cu schimbarea” minus „azi”. */
+export interface WhatIfResult {
+  date: string
+  seeds: number
+  today: WhatIfOutcome
+  changed: WhatIfOutcome
+  deltaWaitSec: Mean95
+  deltaTripTimeSec: Mean95
+  deltaHeadwayCv: Mean95
+  deltaBunchingEpisodes: Mean95
+  closedStops: { id: number; name: string; passengersPerHour: number; walkM: number }[]
+}

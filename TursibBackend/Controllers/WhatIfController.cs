@@ -9,10 +9,15 @@ using TursibBackend.Services.Twin;
 
 namespace TursibBackend.Controllers
 {
-    /// <summary>A mean with the half-width of its 95% confidence interval.</summary>
-    public sealed record MeanDto(double Mean, double Ci95)
+    /// <summary>
+    /// A mean with the half-width of its 95% confidence interval; null when it could not be measured
+    /// (waiting needs a stop that at least three buses pass).
+    /// </summary>
+    public sealed record MeanDto(double? Mean, double? Ci95)
     {
-        public static MeanDto From(MeanCi m) => new(Math.Round(m.Mean, 4), Math.Round(m.HalfWidth95, 4));
+        public static MeanDto From(MeanCi m) => new(Finite(m.Mean), Finite(m.HalfWidth95));
+
+        private static double? Finite(double v) => double.IsFinite(v) ? Math.Round(v, 4) : null; // JSON has no NaN
     }
 
     public sealed record WhatIfStopDto(int Id, string Name);
