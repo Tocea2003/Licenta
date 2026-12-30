@@ -56,6 +56,9 @@ Constrângeri: logica rămâne în biblioteca pură `Tursib.Transit` (ADR-004, f
 | `Warning` | raport < 0,5 |
 | `None` | altfel |
 
+*Completare, 2026-12-30:* două curse programate la mai puțin de un minut una de alta (plecare dublată) nu sunt niciodată
+`Bunched`, la fel ca în metricile experimentelor (ADR-010). Până atunci, regula de 150 m le semnala greșit.
+
 Valorile sunt implicite și configurabile în secțiunea `Twin` (`BunchingWarningRatio`,
 `BunchingBunchedRatio`, `BunchingAbsoluteDistanceM`, `BunchingOpenAfter`, `BunchingCloseRatio`,
 `BunchingCloseAfter`).

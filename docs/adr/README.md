@@ -19,3 +19,5 @@ Deciziile de arhitectură ale proiectului TURSIB Digital Twin, în formatul lui 
 | [011](011-observability.md) | Observabilitate — metrici Prometheus (`/metrics`) și endpoint-uri de sănătate | Acceptat |
 | [012](012-load-and-resilience-testing.md) | Teste de încărcare și de toleranță la defecte (benchmark-uri cu `RUN_PERF=1`, defecte injectate în bucla twin-ului) | Acceptat |
 | [013](013-live-holding-control.md) | Bucla de control live — sfaturi de reținere din twin, trimise prin MQTT | Acceptat |
+| [014](014-learned-holding.md) | Politică de holding învățată prin căutare directă, în simulator | Acceptat |
+| [015](015-what-if-scenarios.md) | Scenarii „ce-ar fi dacă” ca transformări ale rețelei unei zile | Acceptat |

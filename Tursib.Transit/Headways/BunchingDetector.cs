@@ -7,6 +7,9 @@ namespace Tursib.Transit.Headways;
 /// </summary>
 public sealed class BunchingDetector
 {
+    /// <summary>Trips scheduled closer than this are a doubled departure, as in the experiments' metrics.</summary>
+    private const double DoubledDepartureSec = 60;
+
     private readonly BunchingOptions _opt;
     private readonly Dictionary<PairKey, PairState> _pairs = new();
 
@@ -46,12 +49,14 @@ public sealed class BunchingDetector
     /// <summary>
     /// Severity of one sample: Bunched when the ratio is under <see cref="BunchingOptions.BunchedRatio"/>
     /// or the vehicles are closer than <see cref="BunchingOptions.AbsoluteDistanceM"/>; Warning when
-    /// the ratio is under <see cref="BunchingOptions.WarningRatio"/>; otherwise None.
+    /// the ratio is under <see cref="BunchingOptions.WarningRatio"/>; otherwise None. Two trips the
+    /// timetable runs together (a doubled departure, within the same minute) are never bunched.
     /// </summary>
     public static BunchingSeverity Classify(HeadwaySample sample, BunchingOptions options)
     {
         ArgumentNullException.ThrowIfNull(sample);
         ArgumentNullException.ThrowIfNull(options);
+        if (Math.Abs(sample.ScheduledHeadwaySec) < DoubledDepartureSec) return BunchingSeverity.None;
         if (sample.DistanceHeadwayM < options.AbsoluteDistanceM) return BunchingSeverity.Bunched;
         if (sample.Ratio is double r)
         {
