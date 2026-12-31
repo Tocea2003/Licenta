@@ -2,7 +2,7 @@
 
 Index al documentației de inginerie de sistem a proiectului de master „Advanced System Engineering”
 (platformă event-driven, digital twin al rețelei Tursib, control al bus bunching-ului). Documentele sunt în
-română; termenii tehnici uzuali rămân în engleză. Ultima actualizare: 2026-12-22.
+română; termenii tehnici uzuali rămân în engleză. Ultima actualizare: 2026-12-30.
 
 Starea descrisă: `main`, cu etapele 2, 3, 4 (inclusiv bucla de control live 4C, oprită implicit) și 5 integrate.
 
@@ -50,6 +50,8 @@ Indexul complet și formatul sunt în [adr/README.md](adr/README.md).
 | [011](adr/011-observability.md) | Observabilitate: metrici Prometheus și endpoint-uri de sănătate |
 | [012](adr/012-load-and-resilience-testing.md) | Teste de încărcare și de toleranță la defecte |
 | [013](adr/013-live-holding-control.md) | Bucla de control live: sfaturi de reținere din twin, prin MQTT |
+| [014](adr/014-learned-holding.md) | Politică de holding învățată prin căutare directă |
+| [015](adr/015-what-if-scenarios.md) | Scenarii „ce-ar fi dacă” |
 
 ## Plan și rezultate
 
@@ -59,16 +61,19 @@ Indexul complet și formatul sunt în [adr/README.md](adr/README.md).
 | [experiments/stage4-holding.md](experiments/stage4-holding.md) | Experimentele de holding pe linia sintetică (30 de replicări, IC 95%, diferențe pereche) |
 | [experiments/stage4-holding-real-lines.md](experiments/stage4-holding-real-lines.md) | Aceleași experimente pe orarul real al liniilor 1, 2 și 5, cu dependența de cererea presupusă |
 | [experiments/stage4-holding-calibrated.md](experiments/stage4-holding-calibrated.md) | Holding cu modelul calibrat pe poziții reale și sensibilitatea la cerere și zgomot; concluziile de folosit în lucrare |
+| [experiments/stage4-rl.md](experiments/stage4-rl.md) | Holding învățat prin reinforcement learning, comparat cu regulile clasice pe linii și condiții nevăzute |
+| [experiments/stage4-what-if.md](experiments/stage4-what-if.md) | Frecvență schimbată, curse în plus și stradă închisă pe linia 1 |
 | [experiments/stage5-load-and-resilience.md](experiments/stage5-load-and-resilience.md) | Durata unui ciclu al twin-ului până la 5 000 de vehicule și testele de defecte |
 | [experiments/stage5-live-run.md](experiments/stage5-live-run.md) | Rularea cap-coadă pe brokeri reali: latență, debit, comportament la repornire |
+| [experiments/stage5-broker-outage.md](experiments/stage5-broker-outage.md) | Oprirea și repornirea fiecărui broker: pierderi și timp de revenire |
 
 ## Ce lipsește încă (planificat)
 
 - Securizarea MQTT (REQ-N-11), obligatorie mai ales cu bucla de control pornită (ADR-013).
 - Măsurarea efectului buclei de control live asupra neregularității.
-- Rularea de scenarii din consola dispecerului; experimentele se pornesc din linia de comandă.
+- Pasageri individuali în simulare (cu origine, destinație și alegerea rutei); acum sunt debite pe stație.
 - Trasarea distribuită (tracing); există doar metrici și jurnale.
-- O măsurare a latenței cap-coadă cu rezoluție sub o secundă și teste de cădere a brokerilor.
+- O măsurare a latenței cap-coadă cu rezoluție sub o secundă.
 - Calibrarea cererii de pasageri, de care depinde concluzia experimentelor de holding.
 
 ## Convenții

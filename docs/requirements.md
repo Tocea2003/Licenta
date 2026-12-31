@@ -2,7 +2,7 @@
 
 Document de inginerie de sistem (etapa 1). Descrie contextul, părțile interesate și cerințele
 platformei de urmărire în timp real și control al bus bunching-ului pentru transportul public din
-Sibiu. Ultima actualizare: 2026-12-23.
+Sibiu. Ultima actualizare: 2026-12-30.
 
 Documentele înrudite: [traceability.md](traceability.md) (cerință → ADR → cod → test),
 [architecture/quality-scenarios.md](architecture/quality-scenarios.md) (scenarii de calitate),
@@ -106,12 +106,14 @@ flota reală e în afara scopului, ADR-010; bucla din ADR-013 comandă doar flot
 | REQ-F-19 | Sistemul calculează headway-ul între vehiculele consecutive ale unei linii (în distanță, în timp observat, planificat, raport) și statistici (CV, timp mediu de așteptare). | Must | Măsura obiectivă a regularității. | implementat (ADR-009) |
 | REQ-F-20 | Sistemul detectează episoade de bus bunching cu histereză, le persistă (`BunchingEvents`), le notifică pe SignalR (`bunching`) și le expune administratorilor (`/api/bunching/*`). | Must | Dispecerul trebuie să vadă incidentele fără alarme care clipesc. | implementat (ADR-009); mesajul `bunching` e afișat live în consolă |
 | REQ-F-21 | Sistemul oferă politici de holding (prag, Daganzo) și un banc de experimente offline: 30 de replicări cu numere aleatoare comune, intervale de încredere 95%, diferențe pereche față de „fără control”. | Must | Rezultatul de cercetare al lucrării: efectul controlului asupra neregularității și a timpului de parcurs. | implementat (ADR-010); rezultate pe linia sintetică (`docs/experiments/stage4-holding.md`) și pe liniile 1, 2 și 5 (`docs/experiments/stage4-holding-real-lines.md`). cu model calibrat și validat pe o seară de poziții reale (inclusiv întârzierea la plecarea de la capăt) și analiză de sensibilitate în `docs/experiments/stage4-holding-calibrated.md`. Cererea de vârf rămâne necunoscută |
-| REQ-F-22 | O consolă pentru dispecer arată graficul Marey (timp–distanță), tabelul de headway-uri, lista de bunching și permite rularea de scenarii. | Should | Prezentarea rezultatelor către operator. | parțial: graficul Marey, tabelul de headway-uri și lista de episoade sunt implementate în `/admin/dispatcher`; rularea de scenarii din consolă nu |
+| REQ-F-22 | O consolă pentru dispecer arată graficul Marey (timp–distanță), tabelul de headway-uri, lista de bunching și permite rularea de scenarii. | Should | Prezentarea rezultatelor către operator. | implementat în `/admin/dispatcher`; scenariile se rulează din panoul „Ce-ar fi dacă” (REQ-F-28) |
 | REQ-F-24 | Un adaptor opțional face polling la sursa reală (Thoreb) și republică pozițiile pe MQTT, doar cu acordul scris al Tursib/Thoreb. | Won't (acum) | Sistemul rulează pe poziții simulate; ADR-005 interzice ocolirea controlului de acces. | planificat (condiționat de acord) |
 
 | ID | Cerință | Prioritate | Rațiune | Stare |
 |---|---|---|---|---|
 | REQ-F-26 | Cu `Control:Enabled` (oprit implicit), twin-ul decide la stațiile de control, cu politicile de holding, cât să aștepte un autobuz, trimite sfatul prin MQTT, simulatorul îl aplică și răspunde, iar consola dispecerului arată sfatul și starea lui (trimis, aplicat, expirat). | Should | Închide bucla: rezultatul experimentelor aplicat pe fluxul live. | implementat (ADR-013), testat în proces și într-o rulare manuală pe brokeri (23 dec.: 21 de comenzi, 16 aplicate); efectul nu e măsurat |
+| REQ-F-27 | Sistemul antrenează în simulator o politică de holding prin reinforcement learning și o compară cu regulile clasice, pe aceleași semințe, cu date separate pentru antrenare, validare și test. | Must | Întrebarea de cercetare: controlul învățat față de cel clasic, pe așteptare și variația intervalelor. | implementat (ADR-014); rezultate în `docs/experiments/stage4-rl.md`; doar offline |
+| REQ-F-28 | Un administrator poate simula o schimbare pe o linie (interval nou, curse în plus, stradă închisă) și vede diferența față de orarul de azi, cu intervale de încredere, fără să modifice datele. | Must | Schimbările se evaluează înainte de a fi aplicate. | implementat (ADR-015), din consolă și din linia de comandă; o linie și un sens pe rând |
 
 Control în bucla închisă pe flota reală (comenzi către șoferi) este în afara scopului (ADR-010); bucla
 din REQ-F-26 comandă doar flota simulată.
@@ -133,7 +135,7 @@ din REQ-F-26 comandă doar flota simulată.
 | REQ-N-02 | **Fallback:** dacă backend-ul, Kafka sau hub-ul SignalR nu sunt disponibile, harta rămâne funcțională pe Firebase, fără ecran gol. | Must | Producția (Render + Vercel) nu are Kafka; harta trebuie să meargă oricum. | implementat; verificat doar cu teste unitare (store-ul `liveBuses`, 404 la hub fără Kafka) |
 | REQ-N-03 | **Reconectare:** clientul SignalR se reconectează automat (0, 2, 5, 10, 30 s) și reîncearcă hub-ul cu backoff 60 s → 5 min după o închidere definitivă. | Should | Conexiuni mobile instabile. | implementat; testat unitar |
 | REQ-N-16 | **Izolarea producției:** fără `Kafka:BootstrapServers` nu pornește consumator, twin sau hub (404), iar endpoint-urile twin/GTFS-RT răspund gol, nu 500. | Must | Producția pe plan gratuit trebuie să rămână neschimbată. | implementat; testat |
-| REQ-N-22 | **Toleranță la defecte și încărcare:** comportament demonstrat sub pierdere de broker, întârzieri, vârf de trafic; teste de încărcare. | Should | Etapa 5. | parțial: teste de încărcare și de defecte în proces (ADR-012); căderea unui broker nu e testată |
+| REQ-N-22 | **Toleranță la defecte și încărcare:** comportament demonstrat sub pierdere de broker, întârzieri, vârf de trafic; teste de încărcare. | Should | Etapa 5. | implementat: teste de încărcare și de defecte în proces (ADR-012), plus o rulare manuală cu fiecare broker oprit 30 s (`docs/experiments/stage5-broker-outage.md`) |
 
 ### 5.3 Integritate și ordine
 

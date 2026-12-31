@@ -9,6 +9,9 @@ import type {
   RouteOption,
   RouteTrajectories,
   TwinVehicle,
+  WhatIfLine,
+  WhatIfRequest,
+  WhatIfResult,
 } from '@/types/dispatch'
 
 /** 2xx și 404 se întorc ca răspuns normal (404 = twin oprit / endpoint absent); restul aruncă (401 → login). */
@@ -118,5 +121,25 @@ export const dispatchService = {
   /** Sfaturile de reținere, cele mai noi primele; `enabled: false` când controlul live e oprit. */
   getControlAdvice(routeId?: number): Promise<Resource<ControlStatus>> {
     return fetchResource('/control/advice', { routeId }, normalizeControl)
+  },
+
+  /** Stațiile liniei, pentru închiderea unei străzi. `missing` = fără serviciu în ziua de azi. */
+  getWhatIfLine(routeId: number, directionId: number): Promise<Resource<WhatIfLine>> {
+    return fetchResource('/whatif/line', { routeId, directionId }, (raw) => {
+      const r = (raw ?? {}) as Partial<WhatIfLine>
+      return { date: r.date ?? '', stops: asArray(r.stops) }
+    })
+  },
+
+  /** Simulează schimbarea față de orarul de azi; mesajul serverului ajunge în `error` când cererea e greșită. */
+  async runWhatIf(request: WhatIfRequest): Promise<Resource<WhatIfResult>> {
+    try {
+      const response = await adminApi.post('/whatif', request)
+      return { state: 'ok', data: response.data as WhatIfResult }
+    } catch (e: unknown) {
+      const err = e as { response?: { status?: number; data?: { message?: string } }; message?: string }
+      if (err.response?.status === 404) return { state: 'missing' }
+      return { state: 'error', message: err.response?.data?.message ?? err.message ?? 'Request failed' }
+    }
   },
 }

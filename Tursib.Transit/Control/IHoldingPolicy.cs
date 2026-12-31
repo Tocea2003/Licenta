@@ -29,6 +29,12 @@ namespace Tursib.Transit.Control;
 /// </param>
 /// <param name="ScheduledHeadwaySec">Timetable headway to the previous trip at this stop (the target H); 0 if unknown.</param>
 /// <param name="DelaySec">Arrival delay against the timetable (negative = early).</param>
+/// <param name="Progress">How far along its pattern the stop is, 0 (first stop) to 1 (last).</param>
+/// <param name="FollowerGapSec">
+/// Gap to the next vehicle at the last stop both have left (what an AVL system knows about the bus
+/// behind). Null while that vehicle has not left its first stop.
+/// </param>
+/// <param name="ScheduledFollowerGapSec">Timetable gap to the next departure from this stop; 0 when there is none.</param>
 public readonly record struct HoldingContext(
     string VehicleId,
     string TripId,
@@ -41,7 +47,10 @@ public readonly record struct HoldingContext(
     double? ForwardHeadwaySec = null,
     double? BackwardHeadwaySec = null,
     double ScheduledHeadwaySec = 0,
-    double DelaySec = 0);
+    double DelaySec = 0,
+    double Progress = 0,
+    double? FollowerGapSec = null,
+    double ScheduledFollowerGapSec = 0);
 
 /// <summary>
 /// Decides how long a vehicle should be held at a control stop. Stage-4 policies implement

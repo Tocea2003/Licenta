@@ -5,7 +5,7 @@ import { fakeHub } from '@/test-utils/fakeSignalR'
 vi.mock('@microsoft/signalr', async () => (await import('@/test-utils/fakeSignalR')).signalRModule)
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/services/dispatchService', () => ({
-  dispatchService: { getRoutes: vi.fn(), getTrajectories: vi.fn(), getHeadways: vi.fn(), getBunchingEvents: vi.fn(), getControlAdvice: vi.fn() },
+  dispatchService: { getRoutes: vi.fn(), getTrajectories: vi.fn(), getHeadways: vi.fn(), getBunchingEvents: vi.fn(), getControlAdvice: vi.fn(), getWhatIfLine: vi.fn() },
 }))
 
 import AdminDispatcher from '@/views/AdminDispatcher.vue'
@@ -53,6 +53,7 @@ describe('AdminDispatcher live updates', () => {
     vi.mocked(dispatchService.getTrajectories).mockImplementation(async (id) => trajectories(id))
     vi.mocked(dispatchService.getHeadways).mockResolvedValue({ state: 'missing' })
     vi.mocked(dispatchService.getBunchingEvents).mockResolvedValue({ state: 'ok', data: [] })
+    vi.mocked(dispatchService.getWhatIfLine).mockResolvedValue({ state: 'missing' })
     vi.mocked(dispatchService.getControlAdvice).mockResolvedValue({ state: 'ok', data: { enabled: true, policy: 'threshold', advice: [] } })
   })
   afterEach(() => {

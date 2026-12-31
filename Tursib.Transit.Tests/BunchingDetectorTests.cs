@@ -22,6 +22,15 @@ public class BunchingDetectorTests
     }
 
     [Fact]
+    public void ADoubledDeparture_IsNotBunching_ButASwappedPairIs()
+    {
+        var together = Sample(0.9, distM: 20) with { Ratio = null, ScheduledHeadwaySec = 0 };
+        Assert.Equal(BunchingSeverity.None, BunchingDetector.Classify(together, Opt));
+        // A negative gap means the later trip has overtaken the earlier one
+        Assert.Equal(BunchingSeverity.Bunched, BunchingDetector.Classify(together with { ScheduledHeadwaySec = -300 }, Opt));
+    }
+
+    [Fact]
     public void ASingleDip_OpensNothing()
     {
         var d = new BunchingDetector(Opt);

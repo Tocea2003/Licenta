@@ -1,11 +1,11 @@
 # Roadmap — TURSIB Digital Twin (master ASE)
 
-Plan până la predare. Țintă: ~**15 ianuarie 2027**. Ultima actualizare: 2026-12-23.
+Plan până la predare. Țintă: ~**15 ianuarie 2027**. Ultima actualizare: 2026-12-30.
 
 Prioritatea e miezul lucrării: etapele 3–5, documentația de inginerie de sistem și rezultatele
 de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e opțional, la final.
 
-## Stare curentă (23 dec. 2026)
+## Stare curentă (30 dec. 2026)
 
 | Etapă | Stare |
 |---|---|
@@ -27,7 +27,10 @@ de cercetare (experimentele de bus bunching din 4B). Mobilul (iOS/Android) e op�
 | Validare pe poziții reale | ✅ o seară (22 dec., 109 min): acoperire 91,4%, simulator calibrat parțial; acuratețea pe date reale rămâne necunoscută (`docs/experiments/stage3-real-data-validation.md`) |
 | Producția (Render + Supabase) | ❌ baza Supabase e oprită; de repornit și de importat calendarul GTFS |
 | Rezultate holding pe model calibrat | ✅ cu întârzieri la plecare și analiză de sensibilitate (`docs/experiments/stage4-holding-calibrated.md`) |
-| Redactarea lucrării | ⏳ neînceput |
+| 4E — holding învățat (RL) față de regulile clasice | ✅ `docs/experiments/stage4-rl.md`, ADR-014 |
+| 4F — scenarii „ce-ar fi dacă” (frecvență, curse în plus, stradă închisă) | ✅ consolă și linie de comandă, `docs/experiments/stage4-what-if.md`, ADR-015 |
+| 5D — căderea fiecărui broker | ✅ o rulare manuală, `docs/experiments/stage5-broker-outage.md` |
+| Redactarea lucrării | ⏳ schiță completă; rămân părțile personale și lectura surselor |
 
 ## Calendar
 

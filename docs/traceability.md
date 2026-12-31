@@ -4,7 +4,7 @@ Leagă fiecare cerință din [requirements.md](requirements.md) de decizia de ar
 componenta/fișierul care o implementează, de testele care o verifică și de starea ei reală. Scopul
 este și să arate **onest** unde nu există test sau unde dovada e slabă.
 
-Starea descrisă: `main` la 2026-12-22, plus etapa 4C (2026-12-23).
+Starea descrisă: `main` la 2026-12-22, plus etapa 4C (2026-12-23), holding-ul învățat, scenariile și testul de cădere (2026-12-30).
 
 Legendă coloana „Teste”: `Clasă.Metodă` = test xUnit (`TursibBackend.Tests`, `Tursib.Transit.Tests`,
 `TursibIngestion.Tests`); fișiere `*.test.ts` = Vitest (`TursibFrontend/Frontend/src`). „—” = niciun test
@@ -35,11 +35,13 @@ automat. Scenariile de calitate (`QS-nn`) sunt în [architecture/quality-scenari
 | REQ-F-19 Headway | 009 | `Tursib.Transit/Headways/` (`HeadwayCalculator`, `CanonicalMapper`, `HeadwayStats`, `HeadwayModel`, `PolylineTrajectory`), `Services/Twin/HeadwayEvaluator.cs`, `TwinController.GetHeadways` | `HeadwayCalculatorTests` (9), `HeadwayStatsTests` (3), `BunchingPipelineTests.TwoMatchedVehiclesCloseTogether_ProduceAPersistedEpisode_AMessage_AndAHeadwayRow`, `HeadwaysDisabledTests.Headways_AreEmpty_WhenTwinIsOff`, `TwinTrajectoryTests.Positions_BecomeATrajectory_AndAnObservedTimeHeadway`, `HeadwayStatsDtoTests` | implementat | Pragurile fixe de recalibrat cu date reale (ADR-009) |
 | REQ-F-20 Detecție bunching | 009 | `Headways/BunchingDetector.cs`, `Services/Twin/BunchingRecorder.cs`, `BunchingReconciliationService.cs`, `Controllers/BunchingController.cs`, `Models/BunchingEvent.cs`, migrarea `AddBunchingEvents`, mesajul `bunching` | `BunchingDetectorTests` (8), `BunchingEventsEndpointTests` (5), `BunchingRecorderTests` (2), `BunchingPipelineTests`, `BunchingOrphanReconciliationTests`, `BunchingShutdownTests` | implementat | Cât timp un episod e deschis, raportul minim și severitatea afișate rămân cele de la deschidere |
 | REQ-F-21 Holding și experimente | 010 | `Tursib.Transit/Control/` (`ThresholdHoldingPolicy`, `DaganzoHoldingPolicy`, `DefaultControlStopSelector`), `Experiments/` (`ExperimentRunner`, `MetricsCalculator`, `MeanCi`, `SyntheticNetwork`, `ExperimentReport`, `ScheduleReference`), `SimulationEngine.cs` (hold), `BusSimulator/ExperimentCommand.cs`; rezultate `docs/experiments/stage4-holding.md`, `stage4-holding-A.csv`, `stage4-holding-real-lines.md`, `stage4-holding-real-lines.csv`, `stage4-holding-calibrated.md`, `stage4-holding-calibrated.csv` | `HoldingPolicyTests`, `HoldingEngineTests`, `MetricsCalculatorTests`, `ExperimentRunnerTests` (între care `Holding_ReducesHeadwayVariationAndBunching_AtTheCostOfTripTime`) | implementat | Cererea e presupusă, iar concluzia depinde de ea; `ExperimentCommand` (CLI) fără test propriu |
-| REQ-F-22 Consolă dispecer | 009 | `views/AdminDispatcher.vue`, `components/dispatch/` (`MareyChart`, `HeadwayTable`, `BunchingEventsList`), `utils/marey.ts`, `utils/dispatchLive.ts`, `composables/useRouteTwin.ts`, `services/dispatchService.ts` | `AdminDispatcher.test.ts`, `AdminDispatcher.live.test.ts`, `MareyChart.test.ts`, `HeadwayTable.test.ts`, `BunchingEventsList.test.ts`, `marey.test.ts`, `dispatchLive.test.ts`, `useRouteTwin.test.ts`, `usePolling.test.ts` | parțial | Rularea de scenarii din consolă nu e implementată; verificarea pe flux real e manuală |
+| REQ-F-22 Consolă dispecer | 009, 015 | `views/AdminDispatcher.vue`, `components/dispatch/` (`MareyChart`, `HeadwayTable`, `BunchingEventsList`), `utils/marey.ts`, `utils/dispatchLive.ts`, `composables/useRouteTwin.ts`, `services/dispatchService.ts` | `AdminDispatcher.test.ts`, `AdminDispatcher.live.test.ts`, `MareyChart.test.ts`, `HeadwayTable.test.ts`, `BunchingEventsList.test.ts`, `marey.test.ts`, `dispatchLive.test.ts`, `useRouteTwin.test.ts`, `usePolling.test.ts` | implementat | Scenariile sunt la REQ-F-28; verificarea pe flux real e manuală |
 | REQ-F-23 i18n, PWA, mod întunecat | — | `composables/useLanguage.ts`, `useDarkMode.ts`, `public/sw.js`, `vite.config.ts` | — (type-check: chei duplicate sparg `vue-tsc`) | implementat | Niciun test pentru dicționar/PWA |
 | REQ-F-24 Adaptor Thoreb | 005 | — (nu există cod, intenționat) | — | planificat | Condiționat de acordul Tursib/Thoreb |
 | REQ-F-25 Mobil (Capacitor) | — | `capacitor.config.ts`, `android/`, `ios/` | — | parțial | Fără demo pe dispozitiv |
 | REQ-F-26 Control live prin MQTT | 013 | `Tursib.Transit/Control/` (`LiveHoldingAdvisor`, `HoldAdviceBook`, `HoldCommandExecutor`), `SimulationEngine.RequestHold`; `Tursib.Contracts/HoldCommand.cs`; `Services/Control/` (`ControlCoordinator`, `ControlMqttGateway`, `ControlState`), `Controllers/ControlController.cs`; `BusSimulator/CommandListener.cs`; `components/dispatch/ControlAdviceList.vue` | `HoldCommandExecutorTests`, `LiveHoldingAdvisorTests`, `HoldAdviceBookTests`, `HoldingPolicyFactoryTests`, `HoldCommandContractTests`, `ClosedControlLoopTests`, `ControlMqttGatewayTests`, `ControlOverMqttTests`, `ControlPipelineTests`, `ControlDisabledTests`, `ControlAdviceList.test.ts`, `dispatchLive.test.ts`, `AdminDispatcher.live.test.ts` | implementat | Rularea pe lanțul real (Mosquitto, Redpanda, simulator ca proces) e manuală; efectul asupra neregularității nemăsurat; MQTT neautentificat (REQ-N-11) |
+| REQ-F-27 Holding învățat | 014 | `Tursib.Transit/Control/Learning/` (`HoldingTrainer`, `LearnedHoldingPolicy`), `BusSimulator/RlExperimentCommand.cs`; rezultate `docs/experiments/stage4-rl.md`, `stage4-rl/` | `LearnedHoldingTests` | implementat | Antrenat și evaluat în același model; nelegat la bucla live; `RlExperimentCommand` fără test propriu |
+| REQ-F-28 Scenarii „ce-ar fi dacă” | 015 | `Tursib.Transit/WhatIf/` (`WhatIfPlanner`, `WhatIfRunner`), `Controllers/WhatIfController.cs`, `BusSimulator/WhatIfCommand.cs`, `components/dispatch/WhatIfPanel.vue`; rezultate `docs/experiments/stage4-what-if.md` | `Tursib.Transit.Tests/WhatIfTests`, `TursibBackend.Tests/WhatIfTests`, `WhatIfPanel.test.ts` | implementat | O linie și un sens; pasageri ca debit; ocolul nu e calculat |
 
 ## 2. Cerințe nefuncționale
 
@@ -51,7 +53,7 @@ automat. Scenariile de calitate (`QS-nn`) sunt în [architecture/quality-scenari
 | REQ-N-04 Integritate la intrare | QS-04 | 001 | `PositionValidator.cs`, `IngestionWorker.Handle` | `PositionValidatorTests`, `ContractRoundTripTests` | implementat | Calea DLQ cu brokere reale netestată |
 | REQ-N-05 Ordine per vehicul | QS-05 | 001 | `IngestionWorker.Produce` (cheie), `LiveVehicleState.Upsert` | `LiveVehicleStateTests.Upsert_KeepsTheNewestPositionPerVehicle` | implementat | **Cheia Kafka nu e verificată de niciun test** |
 | REQ-N-06 Contrapresiune | QS-06 | 003, 008, 012 | `HistoryQueue.cs`, `TwinQueue.cs` (`DropOldest`, 20 000) | `TwinResilienceTests.OverCapacity_DropsTheOldest_AndNeverBlocksOrRefusesTheProducer`, `AfterAnOverflow_TheQueueKeepsWorking`, `TwinQueueMetricsTests.PositionsDroppedByAFullQueue_AreCounted` | implementat | `HistoryQueue` fără test de depășire |
-| REQ-N-07 Scalabilitate | QS-06 | 003, 008, 012 | partiții în `docker-compose.yml`, lot de 500 ms | `HistorySamplerTests`; benchmark-uri cu `RUN_PERF=1`: `TwinLoadBenchmark`, `ValidatorBenchmark` | măsurat pe părți | Brokerii rulați doar la 87 de vehicule; fan-out SignalR și scrierea în PostgreSQL nemăsurate; o singură instanță (asumat) |
+| REQ-N-07 Scalabilitate | QS-06 | 003, 008, 012 | partiții în `docker-compose.yml`, lot de 500 ms | `HistorySamplerTests`; benchmark-uri cu `RUN_PERF=1`: `TwinLoadBenchmark`, `ValidatorBenchmark` | măsurat pe părți | Brokerii rulați la 144 de vehicule; fan-out SignalR și scrierea în PostgreSQL nemăsurate; o singură instanță (asumat) |
 | REQ-N-08 Autentificare și autorizare | QS-09 | — | `Program.cs` (JWT Bearer), `JwtService.cs`, `[Authorize(Roles = "Admin")]` pe `AdminController` și `HistoryController` | `JwtServiceTests`, `AuthControllerTests.Register_NeverGrantsAdminRole`, `HistoryEndpointTests.RequiresAuthentication` | implementat | `Favorites`/`Tickets` verifică tokenul prin cod propriu, fără teste; JWT în `localStorage` |
 | REQ-N-09 Rate limiting | QS-07 | — | `Program.cs` (`AddRateLimiter`), `Services/RateLimitSettings.cs` | `RateLimitTests.Login_Returns429_AfterAuthLimit_PerClientIp`, `PublicEndpoints_AreNotLimitedByTheAuthPolicy` | implementat | Limita globală de 300/min netestată |
 | REQ-N-10 CORS | QS-08 | 002 | `Program.cs` (politica `AllowVueApp`) | `CorsTests.Preflight_AllowsKnownOrigins`, `Preflight_RejectsUnknownOrigins` | implementat | — |
@@ -66,7 +68,7 @@ automat. Scenariile de calitate (`QS-nn`) sunt în [architecture/quality-scenari
 | REQ-N-19 Construirea rețelei | QS-14 | 004 | `TransitNetworkProvider.cs` | `TransitNetworkProviderTests` (cache, nu durată) | măsurat ad-hoc (~0,3 s, ADR-004) | **Durata nu e protejată de test** |
 | REQ-N-20 Acuratețea matcher-ului | QS-12 | 007 | `TripMatcher.cs` | `MatcherAccuracyTests.InfersTheRightTrip_AndTheDelay_FromNoisyPositions` | măsurat pe date sintetice | Nemăsurat pe traseele reale |
 | REQ-N-21 Portabilitate și CI | — | 001 | `docker-compose.yml`, `.github/workflows/ci.yml`, `render.yaml`, Dockerfile-urile | CI rulează `TursibBackend.Tests`, `TursibIngestion.Tests`, `Tursib.Transit.Tests`, build simulator, frontend, imagini Docker | implementat | Simulatorul doar se construiește în CI (fără teste) |
-| REQ-N-22 Toleranță la defecte, încărcare | QS-06 | 012 | bucla `TwinService`, `TwinQueue`, `TripMatcher`, `PositionValidator` | `TwinResilienceTests`, `MatcherRobustnessTests`, `PositionValidatorEdgeCaseTests` | parțial | Căderea unui broker și o bază de date lentă nu sunt testate |
+| REQ-N-22 Toleranță la defecte, încărcare | QS-06 | 012 | bucla `TwinService`, `TwinQueue`, `TripMatcher`, `PositionValidator` | `TwinResilienceTests`, `MatcherRobustnessTests`, `PositionValidatorEdgeCaseTests` | implementat | Căderea unui broker, o singură rulare manuală ([experiments/stage5-broker-outage.md](experiments/stage5-broker-outage.md)); baza de date lentă netestată |
 | REQ-N-23 Utilizabilitate / accesibilitate | — | — | `utils/lineColors.ts`, `assets/main.css` | `lineColors.test.ts` (contrast/nuanță) | implementat | Țintele de 44 px și `aria-label` nu au teste automate |
 | REQ-N-24 Consistența cache-ului | — | 004 | `Services/ReferenceDataCache.cs`, `InvalidatesReferenceDataAttribute.cs`, `TransitNetworkProvider` (`ChangeToken`) | `ReferenceDataCacheTests.Invalidate_EvictsEntriesCreatedBefore_ButNotAfter`, `AdminEditInvalidatesCacheTests`, `TransitNetworkProviderTests.CachesPerDate_AndInvalidateDropsTheNetworks` | implementat | — |
 
@@ -87,6 +89,8 @@ automat. Scenariile de calitate (`QS-nn`) sunt în [architecture/quality-scenari
 | 011 | Observabilitate | REQ-N-18 |
 | 012 | Încărcare și toleranță la defecte | REQ-N-06, N-07, N-22 |
 | 013 | Control live prin MQTT | REQ-F-26; REQ-N-16 |
+| 014 | Holding învățat | REQ-F-27; REQ-N-13 |
+| 015 | Scenarii „ce-ar fi dacă” | REQ-F-22, F-28 |
 
 Cerințe **fără ADR**: REQ-F-02, F-03, F-05…F-09, F-23, F-25, REQ-N-08, N-09, N-12, N-23.
 Majoritatea sunt moștenite din lucrarea de licență. Securizarea MQTT (REQ-N-11) apare doar ca datorie în ADR-001.
@@ -98,8 +102,8 @@ Majoritatea sunt moștenite din lucrarea de licență. Securizarea MQTT (REQ-N-1
    Nu există numărători reale.
 2. **Acuratețea matcher-ului** este asertată doar pe rețea sintetică (REQ-N-20).
 3. **Calea cu brokere reale** (Mosquitto → ingestie → Kafka → backend, DLQ, cheia de partiționare) nu are test de
-   integrare automat; a fost rulată manual ([experiments/stage5-live-run.md](experiments/stage5-live-run.md)). Căderea unui
-   broker nu a fost încercată.
+   integrare automat; a fost rulată manual ([experiments/stage5-live-run.md](experiments/stage5-live-run.md)). Căderea
+   fiecărui broker a fost încercată o dată, tot manual ([experiments/stage5-broker-outage.md](experiments/stage5-broker-outage.md)).
 4. **Latența cap-coadă (REQ-N-01)** e măsurată manual, cu rezoluție de 1 s și fără animația markerului.
 5. **Scrierea istoricului, fan-out-ul SignalR și o bază de date lentă** sunt nemăsurate (REQ-N-07, N-22).
 6. **`GTFSImporter` fără teste** (REQ-F-09), deși toate planurile de orar și twin-ul depind de el.

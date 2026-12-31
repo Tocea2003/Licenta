@@ -28,7 +28,15 @@ public sealed record SimulationOptions(
     double MaxSpeedMps = 14,
     double TerminalDelayMedianSec = 0,
     double TerminalDelaySigma = 0,
-    double TerminalDelayMaxSec = 900);
+    double TerminalDelayMaxSec = 900)
+{
+    /// <summary>
+    /// Fitted to one recorded evening of real positions, late departures included (calibration A of
+    /// docs/experiments/stage4-holding-calibrated.md).
+    /// </summary>
+    public static readonly SimulationOptions Calibrated = new(TravelTimeCv: 0.2, PaxPerMinPerStop: 0.35, DwellBaseSec: 3,
+        TerminalDelayMedianSec: 34, TerminalDelaySigma: 1.84);
+}
 
 /// <summary>A deliberate disturbance injected into a scenario (base type).</summary>
 public abstract record Perturbation;

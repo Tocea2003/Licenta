@@ -153,10 +153,16 @@ namespace BusSimulator
                 return TransitNetwork.FromDto(dto);
             }
 
-            await using var stream = File.OpenRead(source);
-            var fileDto = await JsonSerializer.DeserializeAsync<TransitNetworkDto>(stream, options)
-                          ?? throw new InvalidDataException($"{source} did not contain a network.");
-            return TransitNetwork.FromDto(fileDto);
+            return await ReadNetworkFileAsync(source);
+        }
+
+        /// <summary>Reads a <see cref="TransitNetworkDto"/> JSON file.</summary>
+        internal static async Task<TransitNetwork> ReadNetworkFileAsync(string path)
+        {
+            await using var stream = File.OpenRead(path);
+            var dto = await JsonSerializer.DeserializeAsync<TransitNetworkDto>(stream, new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                      ?? throw new InvalidDataException($"{path} did not contain a network.");
+            return TransitNetwork.FromDto(dto);
         }
     }
 
@@ -240,7 +246,7 @@ namespace BusSimulator
             double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
                 ? v : throw new ArgumentException($"{key}: '{value}' is not a number");
 
-        private static int ParseTime(string key, string value)
+        internal static int ParseTime(string key, string value)
         {
             var parts = value.Split(':');
             if (parts.Length is < 2 or > 3

@@ -11,7 +11,7 @@ Scenarii de atribute de calitate în forma standard (Bass, Clements, Kazman): **
 | **ȚINTĂ, NEMĂSURATĂ ÎNCĂ** | Există o valoare dorită; nimic nu a măsurat-o. |
 
 Cerințele (`REQ-…`) sunt în [../requirements.md](../requirements.md); matricea completă este în
-[../traceability.md](../traceability.md). Starea e cea din `main` la 2026-12-22.
+[../traceability.md](../traceability.md). Starea e cea din `main` la 2026-12-22, plus QS-16 (2026-12-30).
 
 Rezumat:
 
@@ -32,6 +32,7 @@ Rezumat:
 | QS-13 | Izolarea producției | REQ-N-16 | TESTAT UNITAR |
 | QS-14 | Performanță: construirea rețelei | REQ-N-19 | MĂSURAT ad-hoc (fără test) |
 | QS-15 | Testabilitate: experimente pereche | REQ-N-13 | TESTAT UNITAR; rezultate în `docs/experiments` |
+| QS-16 | Reziliență: broker oprit 30 s | REQ-N-22 | MĂSURAT manual, o rulare |
 
 ---
 
@@ -71,7 +72,7 @@ Rezumat:
   while the hub is reconnecting and returns to SignalR on the new snapshot”; backend: `EventPipelineDisabledTests`
   (`WithoutKafka_HubIsNotMapped_AndFeedIsEmpty`, 404 la negociere).
 - **Verificare:** **TESTAT UNITAR.** Comportamentul e testat cu SDK-urile simulate; nu s-a măsurat un timp real de
-  comutare și nu există test cu un broker oprit pe parcurs.
+  comutare în browser. Căderea brokerilor e măsurată separat, în QS-16.
 
 ## QS-03 — Disponibilitate: reconectarea SignalR
 
@@ -296,3 +297,18 @@ Rezumat:
   cu 23% pentru +4% timp de cursă, iar `daganzo` cu 56% pentru +28%. Pe orarul real
   ([stage4-holding-real-lines.md](../experiments/stage4-holding-real-lines.md)) câștigul e mai mic și depinde de cererea
   presupusă. Sunt rezultate de **simulare pe model presupus**, nu măsurători pe flota reală.
+
+## QS-16 — Reziliență: un broker cade și revine
+
+| Element | Valoare |
+|---|---|
+| Sursă | Defecțiune de infrastructură |
+| Stimul | Redpanda sau Mosquitto se oprește ~30 s, apoi repornește |
+| Artefact | Producătorul din `IngestionWorker`, clienții MQTT din simulator și ingestie, `VehiclePositionConsumer` |
+| Mediu | Local, 144 de vehicule simulate |
+| Răspuns | API-ul răspunde în continuare; lanțul se reface singur, fără repornirea altui serviciu |
+| Măsură | Poziții din nou sub 5 s vechime la cel mult 10 s după repornire; nicio pierdere când cade Kafka |
+
+- **Susținere:** ADR-001 (decuplare prin broker), ADR-012.
+- **Verificare:** **MĂSURAT** manual, o singură rulare ([stage5-broker-outage.md](../experiments/stage5-broker-outage.md)): revenire
+  în 5,2 s (Kafka) și 5,3 s (MQTT); 0 poziții pierdute la căderea Kafka, ~7 600 aruncate intenționat la căderea MQTT.
